@@ -26,6 +26,14 @@ impl <'a, C, E, S, K: Into<Parent> + Copy> Builder<'a, C, E, S, K>{
         add(self.nodes, self.widgets, self.k, w);
         Builder{nodes:self.nodes, widgets:self.widgets, k:self.k, z:self.z, marker:PhantomData}
     }
+    pub fn add_with_ref<L>(self, w:impl Widget<C, E> + 'static, b:L)
+        ->Builder<'a, C, E, NonEmpty, K>
+        where L: FnOnce(Lidx)
+    {
+        let l = add(self.nodes, self.widgets, self.k, w);
+        b(l);
+        Builder{nodes:self.nodes, widgets:self.widgets, k:self.k, z:self.z, marker:PhantomData}
+    }
     pub fn background(self, bg:Background)->Self{
         *match self.k.into(){
             Parent::R => &mut self.nodes.root.background,

@@ -601,9 +601,9 @@ fn recalc_pos(&mut self, i: Parent) {
 }
 
 impl Nodes{
-    pub fn focus(&mut self, f: &mut Lidx, d: FocusDirection){
-        let r = self[*f].r;
-        let mut curr = self[*f].parent;
+    pub fn focus(&mut self, f:Lidx, d: FocusDirection)->Option<Lidx>{
+        let r = self[f].r;
+        let mut curr = self[f].parent;
 
         let target = 'search: loop {
             let (len, parent) = {
@@ -618,7 +618,7 @@ impl Nodes{
             for j in 0..len {
                 let i = if forward { j } else { len - 1 - j };
                 let c = curr.children(self)[i];
-                if matches!(c, Nidx::L(x) if x == *f) {
+                if matches!(c, Nidx::L(x) if x == f) {
                     continue;
                 }
                 let cr = match c {
@@ -640,15 +640,14 @@ impl Nodes{
             match parent {
                 Parent::S(x) => curr = x.into(),
                 Parent::P(x) => curr = x.into(),
-                Parent::R => return,
+                Parent::R => return None,
             }
         };
         let mut target = target;
         loop {
             match target {
                 Nidx::L(l) => {
-                    *f = l;
-                    return;
+                    return l.into()
                 }
                 Nidx::S(s) => {
                     let children = &self[s].children;

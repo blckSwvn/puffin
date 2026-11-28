@@ -58,10 +58,23 @@ pub enum Response<Cmd>{
     Cmd(Cmd),
 }
 use std::io::Write;
-
+trait Focus{
+    fn focus(self, f:Lidx, ns:&mut Nodes)->Lidx;
+}
+impl Focus for Lidx{
+    fn focus(self, _:Lidx, _:&mut Nodes)->Lidx {
+        self
+    }
+}
+impl Focus for FocusDirection{
+    fn focus(self, f:Lidx, ns:&mut Nodes)->Lidx {
+        ns.focus(f, self).unwrap_or(f)
+    }
+}
 impl<C, E> Ui<C, E>{
-    pub fn focus(&mut self, d:FocusDirection){
-        self.nodes.focus(&mut self.focus, d);
+    #[allow(private_bounds)]
+    pub fn focus<F: Focus>(&mut self, f:F){
+        self.focus = f.focus(self.focus, &mut self.nodes);
     }
     pub fn close(&mut self){
         if let Err(_) = self.nodes.close(&mut self.widgets, &mut self.focus){
