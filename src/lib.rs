@@ -1,129 +1,123 @@
+mod builder;
+mod layout;
 mod screen;
 mod storage;
-mod layout;
-mod builder;
-use std::io::{self, stdout};
-use std::time::Duration;
-use builder::*;
 pub use builder::Builder;
+use builder::*;
 use crossterm::style::Attributes;
-pub use layout::{Rect, Direction, leaf, Bounds, Bound, Alignment, Alignments, Anchor, Anchors, FocusDirection};
-use layout::*;
-use storage::*;
-use storage::{
-    widgets::Widgets,
-    nodes::{Nodes, Sidx, Lidx, Nidx, Pidx, FOCUS}
-};
 use crossterm::{
     cursor::{Hide, MoveTo, Show},
     event::{Event, KeyEvent},
     execute,
-    terminal::{
-        Clear,
-        ClearType,
-        EnterAlternateScreen,
-        LeaveAlternateScreen,
-        disable_raw_mode
-    }
+    terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode},
 };
-pub use crossterm::{
-    event::KeyCode,
-    style::Color,
+pub use crossterm::{event::KeyCode, style::Color};
+use layout::*;
+pub use layout::{
+    Alignment, Alignments, Anchor, Anchors, Bound, Bounds, Direction, FocusDirection, Rect, leaf,
 };
 pub use screen::Screen;
+use std::io::{self, stdout};
+use std::time::Duration;
+use storage::*;
+use storage::{
+    nodes::{FOCUS, Lidx, Nidx, Nodes, Pidx, Sidx},
+    widgets::Widgets,
+};
 
-pub trait Widget<C, E>{
-    fn draw(&mut self, r:Rect, screen:&mut Screen, focused:bool);
-    fn bounds(&self)->leaf::Bounds{
+pub trait Widget<C, E> {
+    fn draw(&mut self, r: Rect, screen: &mut Screen, focused: bool);
+    fn bounds(&self) -> leaf::Bounds {
         leaf::Bounds::default()
     }
-    fn behaviour(
-        &mut self,
-        event: KeyEvent,
-        ctx: &mut C,
-    ) -> Response<E>;
+    fn behaviour(&mut self, event: KeyEvent, ctx: &mut C) -> Response<E>;
 }
 
 pub type Background = fn(Rect, &mut Screen);
-pub struct Ui<C, E>{
-    pub focus:Lidx,
-    widgets:Widgets<C, E>,
-    nodes:Nodes,
-    screen:Screen,
-    quit:bool,
+pub struct Ui<C, E> {
+    pub focus: Lidx,
+    widgets: Widgets<C, E>,
+    nodes: Nodes,
+    screen: Screen,
+    quit: bool,
 }
-pub enum Response<Cmd>{
+pub enum Response<Cmd> {
     Ignored,
     Consumed,
     Cmd(Cmd),
 }
 use std::io::Write;
-trait Focus{
-    fn focus(self, f:Lidx, ns:&mut Nodes)->Lidx;
+trait Focus {
+    fn focus(self, f: Lidx, ns: &mut Nodes) -> Lidx;
 }
-impl Focus for Lidx{
-    fn focus(self, _:Lidx, _:&mut Nodes)->Lidx {
+impl Focus for Lidx {
+    fn focus(self, _: Lidx, _: &mut Nodes) -> Lidx {
         self
     }
 }
-impl Focus for FocusDirection{
-    fn focus(self, f:Lidx, ns:&mut Nodes)->Lidx {
+impl Focus for FocusDirection {
+    fn focus(self, f: Lidx, ns: &mut Nodes) -> Lidx {
         ns.focus(f, self).unwrap_or(f)
     }
 }
-impl<C, E> Ui<C, E>{
+impl<C, E> Ui<C, E> {
     #[allow(private_bounds)]
-    pub fn focus<F: Focus>(&mut self, f:F){
+    pub fn focus<F: Focus>(&mut self, f: F) {
         self.focus = f.focus(self.focus, &mut self.nodes);
     }
-    pub fn close(&mut self){
-        if let Err(_) = self.nodes.close(&mut self.widgets, &mut self.focus){
+    pub fn close(&mut self) {
+        if let Err(_) = self.nodes.close(&mut self.widgets, &mut self.focus) {
             self.quit()
         }
     }
-    pub fn change_widget(&mut self, w:impl Widget<C, E> + 'static){
+    pub fn change_widget(&mut self, w: impl Widget<C, E> + 'static) {
         self.nodes.change_widget(self.focus, &mut self.widgets, w);
     }
-    pub fn split(&mut self, d:Direction, w:Box<dyn Widget<C, E>>, split_b: Bounds){
-        self.nodes.split(&mut self.widgets, d, self.focus, w, background_default, split_b);
+    pub fn split(&mut self, d: Direction, w: Box<dyn Widget<C, E>>, split_b: Bounds) {
+        self.nodes.split(
+            &mut self.widgets,
+            d,
+            self.focus,
+            w,
+            background_default,
+            split_b,
+        );
     }
-    pub fn add(&mut self, w:Box<dyn Widget<C, E>>){
+    pub fn add(&mut self, w: Box<dyn Widget<C, E>>) {
         let p = self.nodes[self.focus].parent;
         Leaf::add(&mut self.nodes, &mut self.widgets, p, w);
     }
-    pub fn spawn<S, K, B>(&mut self, build:B)
-        where
-            K: Into<Parent> + Copy,
-            B: FnOnce(Builder<'_, C, E, Empty, Parent>)->Builder<'_, C, E, S, K>,
+    pub fn spawn<S, K, B>(&mut self, build: B)
+    where
+        K: Into<Parent> + Copy,
+        B: FnOnce(Builder<'_, C, E, Empty, Parent>) -> Builder<'_, C, E, S, K>,
     {
         let p = self.nodes[self.focus].parent;
         build(Builder::new(&mut self.nodes, &mut self.widgets, p));
         self.nodes.recalc(&self.widgets, p);
     }
-    pub fn quit(&mut self){
+    pub fn quit(&mut self) {
         self.quit = true;
     }
 }
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering}
+    atomic::{AtomicBool, Ordering},
 };
-impl<C, E> Ui<C, E>{
-    pub fn run<F>(&mut self, ctx: &mut C, mut handler: F)->io::Result<()> where F:
-        FnMut(KeyEvent, Response<E>, &mut C, &mut Ui<C, E>){
-        fn guard()->io::Result<impl Drop>{
+impl<C, E> Ui<C, E> {
+    pub fn run<F>(&mut self, ctx: &mut C, mut handler: F) -> io::Result<()>
+    where
+        F: FnMut(KeyEvent, Response<E>, &mut C, &mut Ui<C, E>),
+    {
+        fn guard() -> io::Result<impl Drop> {
             let x = Arc::new(AtomicBool::new(false));
-            fn install_panic_hook(restored:Arc<AtomicBool>){
+            fn install_panic_hook(restored: Arc<AtomicBool>) {
                 let original_hook = std::panic::take_hook();
 
                 std::panic::set_hook(Box::new(move |info| {
-                    if !restored.swap(true, Ordering::Acquire){
+                    if !restored.swap(true, Ordering::Acquire) {
                         let mut out = stdout();
-                        let _ = execute!(
-                            out,
-                            LeaveAlternateScreen,
-                            Show
-                        );
+                        let _ = execute!(out, LeaveAlternateScreen, Show);
                         let _ = disable_raw_mode();
                         let _ = out.flush();
                     }
@@ -136,16 +130,16 @@ impl<C, E> Ui<C, E>{
                 stdout(),
                 EnterAlternateScreen,
                 Clear(ClearType::All),
-                MoveTo(0,0),
+                MoveTo(0, 0),
                 Hide
-            ){
+            ) {
                 let _ = disable_raw_mode();
-                return Err(x)
+                return Err(x);
             }
             struct T(Arc<AtomicBool>);
-            impl Drop for T{
+            impl Drop for T {
                 fn drop(&mut self) {
-                    if !self.0.swap(true, Ordering::SeqCst){
+                    if !self.0.swap(true, Ordering::SeqCst) {
                         let mut out = stdout();
                         let _ = execute!(out, LeaveAlternateScreen, Show);
                         let _ = disable_raw_mode();
@@ -157,21 +151,19 @@ impl<C, E> Ui<C, E>{
         }
         let _guard = guard()?;
         self.draw()?;
-        while !self.quit{
-            if crossterm::event::poll(Duration::from_millis(16))?{
+        while !self.quit {
+            if crossterm::event::poll(Duration::from_millis(16))? {
                 let event = crossterm::event::read()?;
                 let mut handler = |x| {
                     let b = self.widgets[self.nodes[self.focus].w].behaviour(x, ctx);
                     handler(x, b, ctx, self)
                 };
-                match event{
+                match event {
                     Event::Resize(w, h) => {
                         self.screen = Screen::new(w, h);
                         self.nodes.resize(&self.widgets, w, h);
                     }
-                    Event::Key(x) => {
-                        handler(x)
-                    }
+                    Event::Key(x) => handler(x),
                     Event::Mouse(_) => {
                         panic!("puffin does not and will not support mouse events")
                     }
@@ -182,30 +174,43 @@ impl<C, E> Ui<C, E>{
         }
         Ok(())
     }
-    fn draw(&mut self)->std::io::Result<()>{
+    fn draw(&mut self) -> std::io::Result<()> {
         sketch(&self.nodes, &mut self.widgets, self.focus, &mut self.screen);
         self.screen.draw()?;
         Ok(())
     }
 }
 
-pub fn background_default(rect:Rect, screen:&mut Screen){
-    rect.fill(" ".into(), Color::Black, Color::Black, Attributes::none(), screen);
+pub fn background_default(rect: Rect, screen: &mut Screen) {
+    rect.fill(
+        " ".into(),
+        Color::Black,
+        Color::Black,
+        Attributes::none(),
+        screen,
+    );
 }
-pub fn new<C, E>(direction:Direction, build:impl FnOnce(Builder<'_, C, E, Empty, Parent>)->Builder<'_, C, E, NonEmpty, Parent>)->Ui<C, E>{
+pub fn new<C, E>(
+    direction: Direction,
+    build: impl FnOnce(Builder<'_, C, E, Empty, Parent>) -> Builder<'_, C, E, NonEmpty, Parent>,
+) -> Ui<C, E> {
     let (w, h) = crossterm::terminal::size().unwrap();
     let mut widgets = Widgets::new();
-    let mut puffin = Ui{
-        focus:FOCUS,
+    let mut puffin = Ui {
+        focus: FOCUS,
         nodes: Nodes::new(w, h, &mut widgets, direction, background_default),
         widgets,
         screen: Screen::new(w, h),
         quit: false,
     };
-    build(Builder::new(&mut puffin.nodes,&mut puffin.widgets, Parent::R));
+    build(Builder::new(
+        &mut puffin.nodes,
+        &mut puffin.widgets,
+        Parent::R,
+    ));
     puffin.nodes.recalc(&puffin.widgets, Parent::R);
     puffin
-} 
+}
 
 pub fn sketch<Ctx, Cmd>(
     n: &Nodes,

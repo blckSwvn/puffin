@@ -3,7 +3,8 @@ use crossterm::{
     cursor::MoveTo,
     queue,
     style::{
-        Attribute, Attributes, Color, Print, ResetColor, SetAttribute, SetAttributes, SetBackgroundColor, SetForegroundColor
+        Attribute, Attributes, Color, Print, ResetColor, SetAttribute, SetAttributes,
+        SetBackgroundColor, SetForegroundColor,
     },
 };
 use std::{collections::HashMap, io::stdout, sync::Arc};
@@ -11,27 +12,27 @@ pub const FG: Color = Color::White;
 pub const BG: Color = Color::Rgb { r: 0, g: 0, b: 0 };
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct ContKind(u32);
-impl ContKind{
+impl ContKind {
     const EMPTY: Self = Self(0);
     const CONTINUE: Self = Self(1);
     const TAG_MASK: u32 = 0b11;
     const SHIFT: u32 = 2;
-    const MAX_INDEX: u32 = (1 << 30)-1;
-    fn grapheme(i:u32)->Self{
+    const MAX_INDEX: u32 = (1 << 30) - 1;
+    fn grapheme(i: u32) -> Self {
         debug_assert!(i <= Self::MAX_INDEX);
         Self((i << Self::SHIFT) | 0b10)
     }
-    fn grapheme_index(self)->Option<u32>{
-        if self.0 & Self::TAG_MASK == 0b10{
+    fn grapheme_index(self) -> Option<u32> {
+        if self.0 & Self::TAG_MASK == 0b10 {
             Some(self.0 >> 2)
-        }else{
+        } else {
             None
         }
     }
-    fn is_empty(self)->bool{
+    fn is_empty(self) -> bool {
         self == Self::EMPTY
     }
-    fn is_continue(self)->bool{
+    fn is_continue(self) -> bool {
         self == Self::CONTINUE
     }
 }
@@ -39,115 +40,115 @@ impl ContKind{
 struct Cell {
     c: ContKind,
     s: Colors,
-    a: Attributes
+    a: Attributes,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Colors{
-    fg:Color,
-    bg:Color,
+struct Colors {
+    fg: Color,
+    bg: Color,
 }
 impl Default for Cell {
     fn default() -> Self {
         Self {
             c: ContKind::EMPTY,
             s: Colors { fg: FG, bg: BG },
-            a: Attributes::none()
+            a: Attributes::none(),
         }
     }
 }
-impl Cell{
-    fn grapheme(i: u32, fg:Color, bg:Color, a:Attributes)->Self{
-        Self{
-            c:ContKind::grapheme(i),
-            s:Colors { fg, bg },
+impl Cell {
+    fn grapheme(i: u32, fg: Color, bg: Color, a: Attributes) -> Self {
+        Self {
+            c: ContKind::grapheme(i),
+            s: Colors { fg, bg },
             a,
         }
     }
-    fn continuation(fg:Color, bg:Color)->Self{
-        Self{
-            c:ContKind::CONTINUE,
-            s:Colors { fg, bg },
-            a:Attributes::none()
+    fn continuation(fg: Color, bg: Color) -> Self {
+        Self {
+            c: ContKind::CONTINUE,
+            s: Colors { fg, bg },
+            a: Attributes::none(),
         }
     }
 }
-use unicode_width::UnicodeWidthStr;
 use unicode_segmentation::UnicodeSegmentation;
-pub struct Screen{
-    curr:Vec<Cell>,
-    old:Vec<Cell>,
-    graphemes:Vec<Arc<str>>,
-    lookup:HashMap<Arc<str>, u32>,
-    w:u16,
-    h:u16
+use unicode_width::UnicodeWidthStr;
+pub struct Screen {
+    curr: Vec<Cell>,
+    old: Vec<Cell>,
+    graphemes: Vec<Arc<str>>,
+    lookup: HashMap<Arc<str>, u32>,
+    w: u16,
+    h: u16,
 }
 
-impl Screen{
-    pub fn new(w:u16, h:u16)->Self{
+impl Screen {
+    pub fn new(w: u16, h: u16) -> Self {
         Self {
-            curr: vec![Cell::default(); (w*h) as usize],
-            old:  vec![Cell::default(); (w*h) as usize],
+            curr: vec![Cell::default(); (w * h) as usize],
+            old: vec![Cell::default(); (w * h) as usize],
             graphemes: vec![],
             lookup: HashMap::new(),
-            w, h
+            w,
+            h,
         }
     }
-    fn clear(&mut self){
+    fn clear(&mut self) {
         self.curr.fill(Cell::default());
     }
-    fn intern(&mut self, s:&str)->u32{
-        if let Some(&i) = self.lookup.get(s){
+    fn intern(&mut self, s: &str) -> u32 {
+        if let Some(&i) = self.lookup.get(s) {
             return i;
         }
         let i = self.graphemes.len() as u32;
         debug_assert!(i <= ContKind::MAX_INDEX);
-        let val:Arc<str> = Arc::from(s);
+        let val: Arc<str> = Arc::from(s);
         self.graphemes.push(val.clone());
         self.lookup.insert(val, i);
         i
     }
-pub fn set(
-    &mut self,
-    r: Rect,
-    x: u16,
-    y: u16,
-    s: &str,
-    fg: Color,
-    bg: Color,
-    a: Attributes,
-) {
-    if r.w == 0 || r.h == 0 { return; }
-    if y < r.y || y >= r.bottom() || y >= self.h { return; }
-    let right = r.right().min(self.w);
-    let mut cx = x;
-    for grapheme in s.graphemes(true) {
-        let width = grapheme.width();
-        if width == 0 { continue; }
-        let width = width as usize;
-        if cx < r.x { continue; }
-        let end = cx as usize + width;
-        if cx >= right || end > right as usize {
-            break;
+    pub fn set(&mut self, r: Rect, x: u16, y: u16, s: &str, fg: Color, bg: Color, a: Attributes) {
+        if r.w == 0 || r.h == 0 {
+            return;
         }
-        // Clear any existing grapheme overlapping the new one.
-        for col in cx..end as u16 {
-            self.clear_grapheme(col, y);
+        if y < r.y || y >= r.bottom() || y >= self.h {
+            return;
         }
-        let index = self.intern(grapheme);
-        let idx = y as usize * self.w as usize + cx as usize;
-        self.curr[idx] = Cell::grapheme(index, fg, bg, a);
-        // Mark continuation cells for wide graphemes.
-        for offset in 1..width {
-            let idx = y as usize * self.w as usize
-                + cx as usize
-                + offset;
-            self.curr[idx] = Cell::continuation(fg, bg);
+        let right = r.right().min(self.w);
+        let mut cx = x;
+        for grapheme in s.graphemes(true) {
+            let width = grapheme.width();
+            if width == 0 {
+                continue;
+            }
+            let width = width as usize;
+            if cx < r.x {
+                continue;
+            }
+            let end = cx as usize + width;
+            if cx >= right || end > right as usize {
+                break;
+            }
+            // Clear any existing grapheme overlapping the new one.
+            for col in cx..end as u16 {
+                self.clear_grapheme(col, y);
+            }
+            let index = self.intern(grapheme);
+            let idx = y as usize * self.w as usize + cx as usize;
+            self.curr[idx] = Cell::grapheme(index, fg, bg, a);
+            // Mark continuation cells for wide graphemes.
+            for offset in 1..width {
+                let idx = y as usize * self.w as usize + cx as usize + offset;
+                self.curr[idx] = Cell::continuation(fg, bg);
+            }
+            cx = end as u16;
         }
-        cx = end as u16;
     }
-}
     fn clear_grapheme(&mut self, x: u16, y: u16) {
-        if x >= self.w || y >= self.h { return; }
+        if x >= self.w || y >= self.h {
+            return;
+        }
         let row_start = y as usize * self.w as usize;
         let mut start_x = x;
         while start_x > 0 {
@@ -186,7 +187,7 @@ pub fn set(
                     x += 1;
                     continue;
                 }
-                if new.c.is_continue(){
+                if new.c.is_continue() {
                     x += 1;
                     continue;
                 }
@@ -243,6 +244,9 @@ mod tests {
 
         println!("\nFor a {w}x{h} terminal ({cells} cells):");
         println!("One buffer: {} bytes", cells * std::mem::size_of::<Cell>());
-        println!("Two buffers: {} bytes", cells * 2 * std::mem::size_of::<Cell>());
+        println!(
+            "Two buffers: {} bytes",
+            cells * 2 * std::mem::size_of::<Cell>()
+        );
     }
 }
