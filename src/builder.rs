@@ -50,19 +50,11 @@ impl<'a, C, E, S, K: Into<Parent> + Copy> Builder<'a, C, E, S, K> {
             marker: PhantomData,
         }
     }
-    pub fn background(self, bg: Background) -> Self {
-        *match self.k.into() {
-            Parent::R => &mut self.nodes.root.background,
-            Parent::S(x) => &mut self.nodes[x].background,
-            Parent::P(x) => &mut self.nodes[x].background,
-        } = bg;
-        self
-    }
     fn direction<B>(self, d: Direction, build: B) -> Builder<'a, C, E, NonEmpty, Parent>
     where
         B: FnOnce(Builder<'a, C, E, Empty, Parent>) -> Builder<'a, C, E, NonEmpty, Parent>,
     {
-        let k = add_empty(self.nodes, d, self.k, background_default, Bounds::default()).into();
+        let k = add_empty(self.nodes, d, self.k, Bounds::default()).into();
         build(Builder {
             nodes: self.nodes,
             widgets: self.widgets,
@@ -184,7 +176,6 @@ fn add_empty<P: Into<Parent> + Copy>(
     ns: &mut Nodes,
     direction: Direction,
     p: P,
-    background: Background,
     b: Bounds,
 ) -> Sidx {
     let i = ns.s.insert(Split {
@@ -193,7 +184,6 @@ fn add_empty<P: Into<Parent> + Copy>(
         direction,
         children: vec![],
         b,
-        background,
         r: Rect::ZERO,
     });
     p.into().mut_children(ns).push(i.into());
@@ -213,7 +203,6 @@ fn add_plane<P: Into<Parent> + Copy>(
         direction: Direction::Vertical,
         r: Rect::ZERO,
         b: Bounds::default(),
-        background: background_default,
         align,
         anchor,
         focus: 0,

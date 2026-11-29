@@ -5,7 +5,7 @@ pub enum FocusDirection {
     Down,
 }
 use crate::{
-    Background, Screen, Widget,
+    Screen, Widget,
     nodes::Nodes,
     storage::nodes::{Lidx, Nidx, Pidx, Sidx},
     widgets::Widgets,
@@ -146,7 +146,6 @@ impl Parent {
 pub struct Root {
     pub children: Vec<Nidx>,
     pub direction: Direction,
-    pub background: Background,
     pub focus: u16,
     pub w: u16,
     pub h: u16,
@@ -176,7 +175,6 @@ pub struct Split {
     pub children: Vec<Nidx>, //children cannot be left empty hard invariant
     pub r: Rect,
     pub b: Bounds,
-    pub background: Background,
     pub focus: u16,
     pub direction: Direction,
 }
@@ -185,7 +183,6 @@ pub struct Plane {
     pub children: Vec<Nidx>,
     pub r: Rect,
     pub b: Bounds,
-    pub background: Background,
     pub align: Alignments,
     pub anchor: Anchors,
     pub focus: u16,
@@ -769,10 +766,9 @@ impl Nodes {
         d: Direction,
         f: Lidx,
         w: Box<dyn Widget<C, E>>,
-        background: Background,
         b: Bounds,
     ) {
-        Leaf::split(self, ws, d, f, w, background, b);
+        Leaf::split(self, ws, d, f, w, b);
     }
     pub fn close<C, E>(&mut self, ws: &mut Widgets<C, E>, f: &mut Lidx) -> Result<(), ()> {
         let last = {

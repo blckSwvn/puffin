@@ -33,7 +33,6 @@ pub trait Widget<C, E> {
     fn behaviour(&mut self, event: KeyEvent, ctx: &mut C) -> Response<E>;
 }
 
-pub type Background = fn(Rect, &mut Screen);
 pub struct Ui<C, E> {
     pub focus: Lidx,
     widgets: Widgets<C, E>,
@@ -74,14 +73,8 @@ impl<C, E> Ui<C, E> {
         self.nodes.change_widget(self.focus, &mut self.widgets, w);
     }
     pub fn split(&mut self, d: Direction, w: Box<dyn Widget<C, E>>, split_b: Bounds) {
-        self.nodes.split(
-            &mut self.widgets,
-            d,
-            self.focus,
-            w,
-            background_default,
-            split_b,
-        );
+        self.nodes
+            .split(&mut self.widgets, d, self.focus, w, split_b);
     }
     pub fn add(&mut self, w: Box<dyn Widget<C, E>>) {
         let p = self.nodes[self.focus].parent;
@@ -198,7 +191,7 @@ pub fn new<C, E>(
     let mut widgets = Widgets::new();
     let mut puffin = Ui {
         focus: FOCUS,
-        nodes: Nodes::new(w, h, &mut widgets, direction, background_default),
+        nodes: Nodes::new(w, h, &mut widgets, direction),
         widgets,
         screen: Screen::new(w, h),
         quit: false,
@@ -233,8 +226,6 @@ pub fn sketch<Ctx, Cmd>(
             }
             Nidx::S(i) => {
                 let s = &n[i];
-                (s.background)(s.r, screen);
-
                 for &child in &s.children {
                     draw_content(n, w, child, focus, screen, planes);
                 }
@@ -256,7 +247,6 @@ pub fn sketch<Ctx, Cmd>(
 
         for i in planes {
             let p = &n[i];
-            (p.background)(p.r, screen);
             let mut nested = Vec::new();
             for &child in &p.children {
                 draw_content(n, w, child, focus, screen, &mut nested);
@@ -264,7 +254,6 @@ pub fn sketch<Ctx, Cmd>(
             draw_layer(n, w, nested, focus, screen);
         }
     }
-    (n.root.background)(Root::r(n), curr);
     let mut planes = Vec::new();
     for &child in &n.root.children {
         draw_content(n, widgets, child, focus, curr, &mut planes);

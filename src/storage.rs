@@ -196,7 +196,6 @@ pub mod nodes {
     use crate::layout::Root;
     use crate::layout::{Bounds, Direction, Leaf as L, Parent, Plane as P, Rect, Split as S};
     pub const FOCUS: Idx<L> = fvec::Idx::new(0);
-    use crate::Background;
     use crate::Widget as W;
     use crate::storage::fvec;
 
@@ -292,19 +291,12 @@ pub mod nodes {
         pub fn is_empty(&self) -> bool {
             self.root.children.is_empty()
         }
-        pub fn new<C, E>(
-            w: u16,
-            h: u16,
-            _: &mut Widgets<C, E>,
-            direction: Direction,
-            background: Background,
-        ) -> Self {
+        pub fn new<C, E>(w: u16, h: u16, _: &mut Widgets<C, E>, direction: Direction) -> Self {
             let (l, s, p) = (Fvec::new(), Fvec::new(), Fvec::new());
             Self {
                 root: Root {
                     children: vec![],
                     direction,
-                    background,
                     focus: 0,
                     w,
                     h,
@@ -339,7 +331,6 @@ pub mod nodes {
             d: Direction,
             f: Lidx,
             w: Box<dyn W<C, E>>,
-            background: Background,
             split_b: Bounds,
         ) -> (Lidx, Sidx) {
             let p = n[f].parent;
@@ -348,7 +339,7 @@ pub mod nodes {
                 Nidx::L(l) => l,
                 _ => unreachable!(),
             };
-            let (new_l, s) = S::add(n, ws, d, p, w, background, split_b);
+            let (new_l, s) = S::add(n, ws, d, p, w, split_b);
             n[l].parent = s.into();
             p.mut_children(n).swap_remove(i);
             n[s].children.insert(0, l.into());
@@ -363,7 +354,6 @@ pub mod nodes {
             direction: Direction,
             p: Parent,
             w: Box<dyn W<C, E>>,
-            background: Background,
             b: Bounds,
         ) -> (Lidx, Sidx) {
             let s = ns.s.insert(S {
@@ -373,7 +363,6 @@ pub mod nodes {
                 r: Rect::ZERO,
                 children: vec![],
                 b,
-                background,
             });
             p.mut_children(ns).push(s.into());
             let w = ws.insert(w);
