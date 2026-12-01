@@ -23,6 +23,7 @@ pub mod leaf {
     }
     #[derive(Clone, Copy, PartialEq)]
     pub struct Bounds {
+        //leaf::Bounds != Bounds
         pub max_w: Bound,
         pub min_w: Bound,
         pub max_h: Bound,
@@ -591,7 +592,7 @@ impl Nodes {
         }
     }
     fn recalc_pos(&mut self, i: Parent) {
-        let (c, d, parent_r) = match i {
+        let (c, d, pr) = match i {
             Parent::S(i) => {
                 let Split {
                     children: c,
@@ -620,10 +621,7 @@ impl Nodes {
                 (std::mem::take(c), *d, *r)
             }
         };
-        // Use a separate cursor for normal children.
-        // Do not mutate parent_r: plane anchors are relative to the
-        // original parent rectangle, not the remaining layout space.
-        let mut cursor = parent_r;
+        let mut cursor = pr;
         for child in c.iter().filter(|x| !matches!(x, Nidx::P(_))) {
             let child_r = child.r(self);
             {
@@ -636,48 +634,47 @@ impl Nodes {
                 Direction::Vertical => cursor.y += child_r.h,
             }
         }
-        // Position planes relative to the original parent rectangle.
         for child in c.iter() {
             let Nidx::P(child) = child else { continue };
-            let root_r = Root::r(self);
+            let rr = Root::r(self);
             let Plane {
-                r: curr_r,
+                r: cr,
                 align,
                 anchor,
                 ..
             } = &mut self[*child];
             let (x, r) = match anchor.x {
-                Anchor::Offset(x) => (x, parent_r),
-                Anchor::Relative2Screen(x) => ((x * parent_r.w as f32) as u16, parent_r),
-                Anchor::Absolute(x) => (x, root_r),
-                Anchor::Relative2Parent(x) => ((x * root_r.w as f32) as u16, root_r),
+                Anchor::Offset(x) => (x, pr),
+                Anchor::Absolute(x) => (x, rr),
+                Anchor::Relative2Screen(x) => ((x * rr.w as f32) as u16, rr),
+                Anchor::Relative2Parent(x) => ((x * pr.w as f32) as u16, pr),
             };
             let x = x + r.x;
             let x = x.min(r.x + r.w);
             let (y, r) = match anchor.y {
-                Anchor::Offset(y) => (y, parent_r),
-                Anchor::Relative2Parent(y) => ((y * parent_r.h as f32) as u16, parent_r),
-                Anchor::Absolute(y) => (y, root_r),
-                Anchor::Relative2Screen(y) => ((y * root_r.w as f32) as u16, root_r),
+                Anchor::Offset(y) => (y, pr),
+                Anchor::Absolute(y) => (y, rr),
+                Anchor::Relative2Parent(y) => ((y * pr.h as f32) as u16, pr),
+                Anchor::Relative2Screen(y) => ((y * rr.w as f32) as u16, rr),
             };
-            let y = y + y + r.y;
+            let y = y + r.y;
             let y = y.min(r.y + r.h);
             match align.x {
-                Alignment::Start => curr_r.x = x,
-                Alignment::Center => curr_r.x = x.saturating_sub(curr_r.w / 2),
-                Alignment::End => curr_r.x = x.saturating_sub(curr_r.w),
+                Alignment::Start => cr.x = x,
+                Alignment::Center => cr.x = x.saturating_sub(cr.w / 2),
+                Alignment::End => cr.x = x.saturating_sub(cr.w),
             }
             match align.y {
-                Alignment::Start => curr_r.y = y,
-                Alignment::Center => curr_r.y = y.saturating_sub(curr_r.h / 2),
-                Alignment::End => curr_r.y = y.saturating_sub(curr_r.h),
+                Alignment::Start => cr.y = y,
+                Alignment::Center => cr.y = y.saturating_sub(cr.h / 2),
+                Alignment::End => cr.y = y.saturating_sub(cr.h),
             }
         }
-        for child in c.iter() {
-            match *child {
-                Nidx::S(child) => self.recalc_pos(child.into()),
-                Nidx::P(child) => self.recalc_pos(child.into()),
-                Nidx::L(_) => {}
+        for c in c.iter() {
+            match *c {
+                Nidx::S(c) => self.recalc_pos(c.into()),
+                Nidx::P(c) => self.recalc_pos(c.into()),
+                Nidx::L(_) => (),
             }
         }
         *i.mut_children(self) = c;
