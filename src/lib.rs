@@ -4,7 +4,9 @@ mod screen;
 mod storage;
 pub use builder::Builder;
 use builder::*;
-use crossterm::style::Attributes;
+pub use builder::{
+    AlignmentsB, AnchorsB, Bound, Bound::*, BoundsB, LBound, LBound::*, alignments, anchors, bounds,
+};
 use crossterm::{
     cursor::{Hide, MoveTo, Show},
     event::{Event, KeyEvent},
@@ -13,9 +15,7 @@ use crossterm::{
 };
 pub use crossterm::{event::KeyCode, style::Color};
 use layout::*;
-pub use layout::{
-    Alignment, Alignments, Anchor, Anchors, Bound, Bounds, Direction, FocusDirection, Rect, leaf,
-};
+pub use layout::{Alignment, Anchor, Direction, FocusDirection, Rect, leaf};
 pub use screen::Screen;
 use std::io::{self, stdout};
 use std::time::Duration;
@@ -25,10 +25,47 @@ use storage::{
     widgets::Widgets,
 };
 
+pub struct LBoundsB(leaf::LBounds);
+pub fn lbounds() -> LBoundsB {
+    LBoundsB(leaf::LBounds::default())
+}
+impl LBoundsB {
+    pub fn min_w(self, w: LBound) -> Self {
+        LBoundsB(LBounds {
+            min_w: w.into(),
+            ..self.0
+        })
+    }
+    pub fn max_w(self, w: LBound) -> Self {
+        LBoundsB(LBounds {
+            max_w: w.into(),
+            ..self.0
+        })
+    }
+    pub fn w(self, w: LBound) -> Self {
+        self.min_w(w).max_w(w)
+    }
+    pub fn min_h(self, h: LBound) -> Self {
+        LBoundsB(leaf::LBounds {
+            min_h: h.into(),
+            ..self.0
+        })
+    }
+    pub fn max_h(self, h: LBound) -> Self {
+        LBoundsB(leaf::LBounds {
+            max_h: h.into(),
+            ..self.0
+        })
+    }
+    pub fn h(self, h: LBound) -> Self {
+        self.min_h(h).max_h(h)
+    }
+}
+
 pub trait Widget<C, E> {
     fn draw(&mut self, r: Rect, screen: &mut Screen, focused: bool);
-    fn bounds(&self) -> leaf::Bounds {
-        leaf::Bounds::default()
+    fn bounds(&self) -> LBoundsB {
+        LBoundsB(leaf::LBounds::default())
     }
     fn behaviour(&mut self, event: KeyEvent, ctx: &mut C) -> Response<E>;
 }
@@ -194,15 +231,6 @@ impl<C, E> Ui<C, E> {
     }
 }
 
-pub fn background_default(rect: Rect, screen: &mut Screen) {
-    rect.fill(
-        " ".into(),
-        Color::Black,
-        Color::Black,
-        Attributes::none(),
-        screen,
-    );
-}
 pub fn new<C, E>(
     direction: Direction,
     build: impl FnOnce(Builder<'_, C, E, Empty, Parent>) -> Builder<'_, C, E, NonEmpty, Parent>,

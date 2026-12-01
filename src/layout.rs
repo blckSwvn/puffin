@@ -1,8 +1,8 @@
 pub enum FocusDirection {
-    Left,
-    Right,
-    Up,
-    Down,
+    L,
+    R,
+    U,
+    D,
 }
 use crate::{
     Screen, Widget,
@@ -17,34 +17,34 @@ pub mod leaf {
     #[derive(Clone, Copy, PartialEq)]
     //subset of split bounds since leaves cant have children therefore shouldnt be able to have
     //fit sizing
-    pub enum Bound {
-        Absolute(u16),
-        Relative(f32),
+    pub enum LBound {
+        Abs(u16),
+        Rel(f32),
     }
     #[derive(Clone, Copy, PartialEq)]
-    pub struct Bounds {
-        //leaf::Bounds != Bounds
-        pub max_w: Bound,
-        pub min_w: Bound,
-        pub max_h: Bound,
-        pub min_h: Bound,
+    pub struct LBounds {
+        //LBounds != Bounds
+        pub max_w: LBound,
+        pub min_w: LBound,
+        pub max_h: LBound,
+        pub min_h: LBound,
     }
     pub struct Leaf {
         pub parent: Parent,
         pub w: Widx,
         pub r: Rect,
     }
-    impl Default for Bounds {
+    impl Default for LBounds {
         fn default() -> Self {
             Self {
-                min_w: Bound::Absolute(0),
-                min_h: Bound::Absolute(0),
-                max_w: Bound::Relative(1.0),
-                max_h: Bound::Relative(1.0),
+                min_w: LBound::Abs(0),
+                min_h: LBound::Abs(0),
+                max_w: LBound::Rel(1.0),
+                max_h: LBound::Rel(1.0),
             }
         }
     }
-    impl TryFrom<super::Bounds> for Bounds {
+    impl TryFrom<super::Bounds> for LBounds {
         type Error = &'static str;
         fn try_from(c: super::Bounds) -> Result<Self, Self::Error> {
             Ok(Self {
@@ -55,18 +55,18 @@ pub mod leaf {
             })
         }
     }
-    impl TryFrom<super::Bound> for Bound {
+    impl TryFrom<super::Bound> for LBound {
         type Error = &'static str;
         fn try_from(c: super::Bound) -> Result<Self, Self::Error> {
             match c {
-                super::Bound::Absolute(a) => Ok(Self::Absolute(a)),
-                super::Bound::Relative(r) => Ok(Self::Relative(r)),
+                super::Bound::Abs(a) => Ok(Self::Abs(a)),
+                super::Bound::Rel(r) => Ok(Self::Rel(r)),
                 _ => Err("leaf cannot have children therefore cant have fit"),
             }
         }
     }
-    impl From<Bounds> for super::Bounds {
-        fn from(c: Bounds) -> Self {
+    impl From<LBounds> for super::Bounds {
+        fn from(c: LBounds) -> Self {
             Self {
                 max_w: c.max_w.into(),
                 min_w: c.min_w.into(),
@@ -75,11 +75,11 @@ pub mod leaf {
             }
         }
     }
-    impl From<Bound> for super::Bound {
-        fn from(c: Bound) -> Self {
+    impl From<LBound> for super::Bound {
+        fn from(c: LBound) -> Self {
             match c {
-                Bound::Relative(r) => Self::Relative(r),
-                Bound::Absolute(a) => Self::Absolute(a),
+                LBound::Rel(r) => Self::Rel(r),
+                LBound::Abs(a) => Self::Abs(a),
             }
         }
     }
@@ -88,8 +88,8 @@ pub use leaf::*;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Direction {
-    Horizontal,
-    Vertical,
+    H,
+    V,
 }
 #[derive(Clone, Copy)]
 pub enum Parent {
@@ -156,10 +156,10 @@ impl Root {
         let w = ns.root.w;
         let h = ns.root.h;
         Bounds {
-            max_w: Bound::Absolute(w),
-            min_w: Bound::Absolute(w),
-            max_h: Bound::Absolute(h),
-            min_h: Bound::Absolute(h),
+            max_w: Bound::Abs(w),
+            min_w: Bound::Abs(w),
+            max_h: Bound::Abs(h),
+            min_h: Bound::Abs(h),
         }
     }
     pub const fn r(ns: &Nodes) -> Rect {
@@ -204,22 +204,22 @@ pub enum Alignment {
     End,
 }
 pub enum Anchor {
-    Absolute(u16),
-    Offset(u16),
-    Relative2Parent(f32),
-    Relative2Screen(f32),
+    Abs(u16),
+    Off(u16),
+    Rel2Parent(f32),
+    Rel2Screen(f32),
 }
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Bound {
-    Absolute(u16),
-    Relative(f32), //relative to parent
-    Fit,           //same direction: sum of children minimums, diff direction: max children minimum
+    Abs(u16),
+    Rel(f32), //relative to parent
+    Fit,      //same direction: sum of children minimums, diff direction: max children minimum
 }
 impl Bound {
     fn get(self, width: bool, curr: Rect, parent_r: Rect, parent_b: Bounds) -> u16 {
         match self {
-            Self::Absolute(x) => x,
+            Self::Abs(x) => x,
             Self::Fit => {
                 if width {
                     curr.w
@@ -227,7 +227,7 @@ impl Bound {
                     curr.h
                 }
             }
-            Self::Relative(x) => {
+            Self::Rel(x) => {
                 let b = parent_b;
                 if [b.min_w, b.max_w, b.min_h, b.max_h]
                     .iter()
@@ -256,25 +256,25 @@ pub struct Bounds {
 impl Default for Bounds {
     fn default() -> Self {
         Self {
-            min_w: Bound::Absolute(0),
-            min_h: Bound::Absolute(0),
-            max_w: Bound::Relative(1.0),
-            max_h: Bound::Relative(1.0),
+            min_w: Bound::Abs(0),
+            min_h: Bound::Abs(0),
+            max_w: Bound::Rel(1.0),
+            max_h: Bound::Rel(1.0),
         }
     }
 }
 impl Bounds {
-    fn max_w(self, curr: Rect, parent_r: Rect, parent_b: Bounds) -> u16 {
-        self.max_w.get(true, curr, parent_r, parent_b)
+    fn max_w(self, curr: Rect, pr: Rect, pb: Bounds) -> u16 {
+        self.max_w.get(true, curr, pr, pb)
     }
-    fn min_w(self, curr: Rect, parent_r: Rect, parent_b: Bounds) -> u16 {
-        self.min_w.get(true, curr, parent_r, parent_b)
+    fn min_w(self, curr: Rect, pr: Rect, pb: Bounds) -> u16 {
+        self.min_w.get(true, curr, pr, pb)
     }
-    fn max_h(self, curr: Rect, parent_r: Rect, parent_b: Bounds) -> u16 {
-        self.max_h.get(false, curr, parent_r, parent_b)
+    fn max_h(self, curr: Rect, pr: Rect, pb: Bounds) -> u16 {
+        self.max_h.get(false, curr, pr, pb)
     }
-    fn min_h(self, curr: Rect, parent_r: Rect, parent_b: Bounds) -> u16 {
-        self.min_h.get(false, curr, parent_r, parent_b)
+    fn min_h(self, curr: Rect, pr: Rect, pb: Bounds) -> u16 {
+        self.min_h.get(false, curr, pr, pb)
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -353,28 +353,28 @@ impl Nodes {
             let b = c.bounds(self, ws);
             let c = c.r(self);
             match d {
-                Direction::Horizontal => {
+                Direction::H => {
                     match b.min_w {
-                        Bound::Absolute(a) => w += a,
+                        Bound::Abs(a) => w += a,
                         Bound::Fit => w += c.w,
-                        Bound::Relative(_) => {}
+                        Bound::Rel(_) => {}
                     }
                     match b.min_h {
-                        Bound::Absolute(a) => h = h.max(a),
+                        Bound::Abs(a) => h = h.max(a),
                         Bound::Fit => h = h.max(c.h),
-                        Bound::Relative(_) => {}
+                        Bound::Rel(_) => {}
                     }
                 }
-                Direction::Vertical => {
+                Direction::V => {
                     match b.min_h {
-                        Bound::Absolute(a) => h += a,
+                        Bound::Abs(a) => h += a,
                         Bound::Fit => h += c.h,
-                        Bound::Relative(_) => {}
+                        Bound::Rel(_) => {}
                     }
                     match b.min_w {
-                        Bound::Absolute(a) => w = w.max(a),
+                        Bound::Abs(a) => w = w.max(a),
                         Bound::Fit => w = w.max(c.w),
-                        Bound::Relative(_) => {}
+                        Bound::Rel(_) => {}
                     }
                 }
             }
@@ -384,22 +384,22 @@ impl Nodes {
             let b = c.bounds(self, ws);
             let r = c.r_mut(self);
             match d {
-                Direction::Horizontal => {
-                    if let Bound::Relative(x) = b.min_w {
+                Direction::H => {
+                    if let Bound::Rel(x) = b.min_w {
                         r.w = ((prev_w as f32) * x) as u16;
                         w += r.w;
                     }
-                    if let Bound::Relative(x) = b.min_h {
+                    if let Bound::Rel(x) = b.min_h {
                         r.h = ((prev_h as f32) * x) as u16;
                         h = r.h.max(h);
                     }
                 }
-                Direction::Vertical => {
-                    if let Bound::Relative(x) = b.min_h {
+                Direction::V => {
+                    if let Bound::Rel(x) = b.min_h {
                         r.h = ((prev_h as f32) * x) as u16;
                         h += r.h;
                     }
-                    if let Bound::Relative(x) = b.min_w {
+                    if let Bound::Rel(x) = b.min_w {
                         r.w = ((prev_w as f32) * x) as u16;
                         w = r.w.max(w);
                     }
@@ -484,21 +484,21 @@ impl Nodes {
         };
         let mut left = children.iter().filter(|c| !matches!(c, Nidx::P(_))).fold(
             match direction {
-                Direction::Vertical => pr.h,
-                Direction::Horizontal => pr.w,
+                Direction::V => pr.h,
+                Direction::H => pr.w,
             },
             |left, child| {
                 let b = child.bounds(self, ws);
                 let r = child.r_mut(self);
                 match direction {
-                    Direction::Vertical => {
+                    Direction::V => {
                         let size = b.min_h(*r, pr, pb);
                         r.h = size;
                         let max = b.max_w(*r, pr, pb);
                         r.w = max.min(pr.w);
                         left.saturating_sub(size)
                     }
-                    Direction::Horizontal => {
+                    Direction::H => {
                         let size = b.min_w(*r, pr, pb);
                         r.w = size;
                         let max = b.max_h(*r, pr, pb);
@@ -547,8 +547,8 @@ impl Nodes {
                 let b = child.bounds(self, ws);
                 let r = child.r_mut(self);
                 let (size, max) = match direction {
-                    Direction::Horizontal => (r.w, b.max_w(*r, pr, pb)),
-                    Direction::Vertical => (r.h, b.max_h(*r, pr, pb)),
+                    Direction::H => (r.w, b.max_w(*r, pr, pb)),
+                    Direction::V => (r.h, b.max_h(*r, pr, pb)),
                 };
                 let share = per
                     + if rem > 0 {
@@ -559,8 +559,8 @@ impl Nodes {
                     };
                 let add = share.min(max.saturating_sub(size));
                 match direction {
-                    Direction::Vertical => r.h += add,
-                    Direction::Horizontal => r.w += add,
+                    Direction::V => r.h += add,
+                    Direction::H => r.w += add,
                 }
                 used += add;
                 // Keep this child only if it can still grow.
@@ -623,8 +623,8 @@ impl Nodes {
                 r.y = cursor.y;
             }
             match d {
-                Direction::Horizontal => cursor.x += child_r.w,
-                Direction::Vertical => cursor.y += child_r.h,
+                Direction::H => cursor.x += child_r.w,
+                Direction::V => cursor.y += child_r.h,
             }
         }
         for child in c.iter() {
@@ -637,18 +637,18 @@ impl Nodes {
                 ..
             } = &mut self[*child];
             let (x, r) = match anchor.x {
-                Anchor::Offset(x) => (x, pr),
-                Anchor::Absolute(x) => (x, rr),
-                Anchor::Relative2Screen(x) => ((x * rr.w as f32) as u16, rr),
-                Anchor::Relative2Parent(x) => ((x * pr.w as f32) as u16, pr),
+                Anchor::Off(x) => (x, pr),
+                Anchor::Abs(x) => (x, rr),
+                Anchor::Rel2Screen(x) => ((x * rr.w as f32) as u16, rr),
+                Anchor::Rel2Parent(x) => ((x * pr.w as f32) as u16, pr),
             };
             let x = x + r.x;
             let x = x.min(r.x + r.w);
             let (y, r) = match anchor.y {
-                Anchor::Offset(y) => (y, pr),
-                Anchor::Absolute(y) => (y, rr),
-                Anchor::Relative2Screen(y) => ((y * rr.w as f32) as u16, rr),
-                Anchor::Relative2Parent(y) => ((y * pr.h as f32) as u16, pr),
+                Anchor::Off(y) => (y, pr),
+                Anchor::Abs(y) => (y, rr),
+                Anchor::Rel2Screen(y) => ((y * rr.w as f32) as u16, rr),
+                Anchor::Rel2Parent(y) => ((y * pr.h as f32) as u16, pr),
             };
             let y = y + r.y;
             let y = y.min(r.y + r.h);
@@ -693,7 +693,7 @@ impl Nodes {
                 }
             };
 
-            let forward = matches!(d, FocusDirection::Right | FocusDirection::Down);
+            let forward = matches!(d, FocusDirection::R | FocusDirection::D);
             for j in 0..len {
                 let i = if forward { j } else { len - 1 - j };
                 let c = curr.children(self)[i];
@@ -706,10 +706,10 @@ impl Nodes {
                     Nidx::P(x) => self[x].r,
                 };
                 let found = match d {
-                    FocusDirection::Left => cr.x + cr.w <= r.x,
-                    FocusDirection::Right => cr.x >= r.x + r.w,
-                    FocusDirection::Up => cr.y + cr.h <= r.y,
-                    FocusDirection::Down => cr.y >= r.y + r.h,
+                    FocusDirection::L => cr.x + cr.w <= r.x,
+                    FocusDirection::R => cr.x >= r.x + r.w,
+                    FocusDirection::U => cr.y + cr.h <= r.y,
+                    FocusDirection::D => cr.y >= r.y + r.h,
                 };
                 if found {
                     *curr.mut_focus(self) = i as u16;
@@ -745,7 +745,7 @@ impl Nodes {
         ws: &mut Widgets<C, E>,
         w: impl Widget<C, E> + 'static,
     ) {
-        let e = w.bounds() != ws[self[f].w].bounds();
+        let e = w.bounds().0 != ws[self[f].w].bounds().0;
         ws.replace(self[f].w, Box::new(w));
         if e {
             let p = self[f].parent;
