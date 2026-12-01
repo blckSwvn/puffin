@@ -103,44 +103,64 @@ impl<C, E> Ui<C, E> {
         F: FnMut(KeyEvent, Response<E>, &mut C, &mut Ui<C, E>),
     {
         fn guard() -> io::Result<impl Drop> {
-            let x = Arc::new(AtomicBool::new(false));
-            fn install_panic_hook(restored: Arc<AtomicBool>) {
-                let original_hook = std::panic::take_hook();
-
-                std::panic::set_hook(Box::new(move |info| {
-                    if !restored.swap(true, Ordering::Acquire) {
-                        let mut out = stdout();
-                        let _ = execute!(out, LeaveAlternateScreen, Show);
-                        let _ = disable_raw_mode();
-                        let _ = out.flush();
-                    }
-                    original_hook(info);
-                }));
+            use std::panic;
+            use std::sync::atomic::Ordering;
+            //critical cannot be omitted since LeaveAlternateScreen is not idempotent
+            let exited = Arc::new(AtomicBool::new(false));
+            let original_hook = Arc::new(panic::take_hook());
+            let hook_exited = Arc::clone(&exited);
+            let hook_original = Arc::clone(&original_hook);
+            panic::set_hook(Box::new(move |info| {
+                if !hook_exited.swap(true, Ordering::SeqCst) {
+                    let mut out = stdout();
+                    let _ = execute!(out, LeaveAlternateScreen, Show);
+                    let _ = disable_raw_mode();
+                    let _ = out.flush();
+                }
+                hook_original(info);
+            }));
+            struct T {
+                exited: Arc<AtomicBool>,
+                original_hook: Arc<Box<dyn Fn(&panic::PanicHookInfo<'_>) + Send + Sync>>,
             }
-            install_panic_hook(x.clone());
-            crossterm::terminal::enable_raw_mode()?;
-            if let Err(x) = execute!(
-                stdout(),
-                EnterAlternateScreen,
-                Clear(ClearType::All),
-                MoveTo(0, 0),
-                Hide
-            ) {
-                let _ = disable_raw_mode();
-                return Err(x);
-            }
-            struct T(Arc<AtomicBool>);
             impl Drop for T {
                 fn drop(&mut self) {
-                    if !self.0.swap(true, Ordering::SeqCst) {
+                    if !self.exited.swap(true, Ordering::SeqCst) {
                         let mut out = stdout();
                         let _ = execute!(out, LeaveAlternateScreen, Show);
                         let _ = disable_raw_mode();
                         let _ = out.flush();
                     }
+                    let temporary_hook = panic::take_hook();
+                    drop(temporary_hook);
+                    let original = Arc::try_unwrap(Arc::clone(&self.original_hook))
+                        .unwrap_or_else(|_| unreachable!());
+                    panic::set_hook(original);
                 }
             }
-            Ok(T(x.clone()))
+            let result = (|| {
+                crossterm::terminal::enable_raw_mode()?;
+                execute!(
+                    stdout(),
+                    EnterAlternateScreen,
+                    Clear(ClearType::All),
+                    MoveTo(0, 0),
+                    Hide
+                )?;
+                Ok::<_, io::Error>(())
+            })();
+            if let Err(err) = result {
+                let _ = disable_raw_mode();
+                let temporary_hook = panic::take_hook();
+                drop(temporary_hook);
+                let original = Arc::try_unwrap(original_hook).unwrap_or_else(|_| unreachable!());
+                panic::set_hook(original);
+                return Err(err);
+            }
+            Ok(T {
+                exited,
+                original_hook,
+            })
         }
         let _guard = guard()?;
         self.draw()?;

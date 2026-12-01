@@ -447,7 +447,7 @@ impl Nodes {
         }
     }
     fn distrobute<C, E>(&mut self, ws: &Widgets<C, E>, i: Parent) {
-        let (children, direction, parent_r, parent_b) = match i {
+        let (children, direction, pr, pb) = match i {
             Parent::S(x) => {
                 let Split {
                     children,
@@ -482,42 +482,43 @@ impl Nodes {
                 )
             }
         };
-        let mut left = match direction {
-            Direction::Vertical => parent_r.h,
-            Direction::Horizontal => parent_r.w,
-        };
-        // Size normal children using their minimum bounds.
-        for child in children.iter().filter(|c| !matches!(c, Nidx::P(_))) {
-            let b = child.bounds(self, ws);
-            let r = child.r_mut(self);
+        let mut left = children.iter().filter(|c| !matches!(c, Nidx::P(_))).fold(
             match direction {
-                Direction::Vertical => {
-                    let size = b.min_h(*r, parent_r, parent_b);
-                    r.h = size;
-                    left = left.saturating_sub(size);
-
-                    let max = b.max_w(*r, parent_r, parent_b);
-                    r.w = max.min(parent_r.w);
+                Direction::Vertical => pr.h,
+                Direction::Horizontal => pr.w,
+            },
+            |left, child| {
+                let b = child.bounds(self, ws);
+                let r = child.r_mut(self);
+                match direction {
+                    Direction::Vertical => {
+                        let size = b.min_h(*r, pr, pb);
+                        r.h = size;
+                        let max = b.max_w(*r, pr, pb);
+                        r.w = max.min(pr.w);
+                        left.saturating_sub(size)
+                    }
+                    Direction::Horizontal => {
+                        let size = b.min_w(*r, pr, pb);
+                        r.w = size;
+                        let max = b.max_h(*r, pr, pb);
+                        r.h = max.min(pr.h);
+                        left.saturating_sub(size)
+                    }
                 }
-                Direction::Horizontal => {
-                    let size = b.min_w(*r, parent_r, parent_b);
-                    r.w = size;
-                    left = left.saturating_sub(size);
-
-                    let max = b.max_h(*r, parent_r, parent_b);
-                    r.h = max.min(parent_r.h);
-                }
-            }
-        }
+            },
+        );
         // Planes do not consume space in the parent's layout.
         // Their fit dimensions have already been calculated by propegate_fit.
         for child in children.iter().filter(|c| matches!(c, Nidx::P(_))) {
             let b = child.bounds(self, ws);
             let r = child.r_mut(self);
-            let min_w = b.min_w(*r, parent_r, parent_b);
-            let max_w = b.max_w(*r, parent_r, parent_b);
-            let min_h = b.min_h(*r, parent_r, parent_b);
-            let max_h = b.max_h(*r, parent_r, parent_b);
+            let (min_w, max_w, min_h, max_h) = (
+                b.min_w(*r, pr, pb),
+                b.max_w(*r, pr, pb),
+                b.min_h(*r, pr, pb),
+                b.max_h(*r, pr, pb),
+            );
             r.w = if matches!(b.min_w, Bound::Fit) || matches!(b.max_w, Bound::Fit) {
                 r.w.max(min_w).min(max_w)
             } else {
@@ -528,55 +529,47 @@ impl Nodes {
             } else {
                 max_h
             };
-            // A plane cannot extend beyond its parent's dimensions.
-            r.w = r.w.min(parent_r.w);
-            r.h = r.h.min(parent_r.h);
+            r.w = r.w.min(pr.w);
+            r.h = r.h.min(pr.h);
         }
-
         // Distribute remaining space among normal children.
-        let mut resize: Vec<Option<Nidx>> = children
+        let mut resize: Vec<Nidx> = children
             .iter()
             .filter(|c| !matches!(c, Nidx::P(_)))
-            .map(|c| Some(*c))
+            .copied()
             .collect();
-
         while left > 0 && !resize.is_empty() {
-            let len = resize.iter().filter(|c| c.is_some()).count() as u16;
-            if len == 0 {
-                break;
-            }
+            let len = resize.len() as u16;
             let per = left / len;
             let mut rem = left % len;
             let mut used = 0;
-            for child in resize.iter_mut() {
-                let Some(child) = child else {
-                    continue;
-                };
+            resize.retain(|child| {
                 let b = child.bounds(self, ws);
                 let r = child.r_mut(self);
                 let (size, max) = match direction {
-                    Direction::Horizontal => (r.w, b.max_w(*r, parent_r, parent_b)),
-                    Direction::Vertical => (r.h, b.max_h(*r, parent_r, parent_b)),
+                    Direction::Horizontal => (r.w, b.max_w(*r, pr, pb)),
+                    Direction::Vertical => (r.h, b.max_h(*r, pr, pb)),
                 };
-                let add = (per
+                let share = per
                     + if rem > 0 {
                         rem -= 1;
                         1
                     } else {
                         0
-                    })
-                .min(max.saturating_sub(size));
+                    };
+                let add = share.min(max.saturating_sub(size));
                 match direction {
                     Direction::Vertical => r.h += add,
                     Direction::Horizontal => r.w += add,
                 }
                 used += add;
-            }
-            left = left.saturating_sub(used);
-
+                // Keep this child only if it can still grow.
+                size + add < max
+            });
             if used == 0 {
                 break;
             }
+            left = left.saturating_sub(used);
         }
         for child in children.iter() {
             match child {
@@ -654,8 +647,8 @@ impl Nodes {
             let (y, r) = match anchor.y {
                 Anchor::Offset(y) => (y, pr),
                 Anchor::Absolute(y) => (y, rr),
-                Anchor::Relative2Parent(y) => ((y * pr.h as f32) as u16, pr),
                 Anchor::Relative2Screen(y) => ((y * rr.w as f32) as u16, rr),
+                Anchor::Relative2Parent(y) => ((y * pr.h as f32) as u16, pr),
             };
             let y = y + r.y;
             let y = y.min(r.y + r.h);
@@ -752,7 +745,12 @@ impl Nodes {
         ws: &mut Widgets<C, E>,
         w: impl Widget<C, E> + 'static,
     ) {
+        let e = w.bounds() != ws[self[f].w].bounds();
         ws.replace(self[f].w, Box::new(w));
+        if e {
+            let p = self[f].parent;
+            self.recalc(ws, p);
+        }
     }
     pub fn add<C, E>(&mut self, ws: &mut Widgets<C, E>, w: Box<dyn Widget<C, E>>, p: Parent) {
         Leaf::add(self, ws, p, w);
@@ -796,7 +794,7 @@ impl Nodes {
             } else {
                 (*focus).min((c.len().saturating_sub(1)) as u16)
             };
-            self.l.remove(*f);
+            ws.remove(self.l.remove(*f).w);
             prune(self, p)
         };
         let last = self.propegate_fit(ws, last);

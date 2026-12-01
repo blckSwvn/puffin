@@ -86,8 +86,15 @@ pub struct Screen {
 impl Screen {
     pub fn new(w: u16, h: u16) -> Self {
         Self {
-            curr: vec![Cell::default(); (w * h) as usize],
-            old: vec![Cell::default(); (w * h) as usize],
+            curr: vec![Cell::default(); w as usize * h as usize],
+            old: vec![
+                Cell {
+                    c: ContKind::EMPTY,
+                    s: Colors { fg: BG, bg: FG },
+                    a: Attributes::none()
+                };
+                w as usize * h as usize
+            ],
             graphemes: vec![],
             lookup: HashMap::new(),
             w,
