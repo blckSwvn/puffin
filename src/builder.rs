@@ -1,5 +1,8 @@
 use super::*;
-use crate::layout::{Bound as LayoutBound, Bounds as LayoutBounds, LBound as LayoutLBound};
+use crate::layout::{
+    Alignments as LayoutAlignments, Anchors as LayoutAnchors, Bound as LayoutBound,
+    Bounds as LayoutBounds, LBound as LayoutLBound,
+};
 use std::{marker::PhantomData, num::NonZeroU16};
 pub struct Builder<'a, C, E, S, K: Into<Parent> + Copy> {
     nodes: &'a mut Nodes,
@@ -55,7 +58,7 @@ impl<'a, C, E, S, K: Into<Parent> + Copy> Builder<'a, C, E, S, K> {
     where
         B: FnOnce(Builder<'a, C, E, Empty, Parent>) -> Builder<'a, C, E, NonEmpty, Parent>,
     {
-        let k = add_empty(self.nodes, d, self.k, Bounds::default()).into();
+        let k = add_empty(self.nodes, d, self.k, LayoutBounds::default()).into();
         build(Builder {
             nodes: self.nodes,
             widgets: self.widgets,
@@ -68,13 +71,13 @@ impl<'a, C, E, S, K: Into<Parent> + Copy> Builder<'a, C, E, S, K> {
     where
         B: FnOnce(Builder<'a, C, E, Empty, Parent>) -> Builder<'a, C, E, NonEmpty, Parent>,
     {
-        self.direction(Direction::V, build)
+        self.direction(Direction::V, build).finish()
     }
     pub fn horizontal<B>(self, build: B) -> Builder<'a, C, E, NonEmpty, Parent>
     where
         B: FnOnce(Builder<'a, C, E, Empty, Parent>) -> Builder<'a, C, E, NonEmpty, Parent>,
     {
-        self.direction(Direction::H, build)
+        self.direction(Direction::H, build).finish()
     }
     pub fn plane<B>(self, build: B) -> Builder<'a, C, E, NonEmpty, Pidx>
     where
@@ -83,8 +86,8 @@ impl<'a, C, E, S, K: Into<Parent> + Copy> Builder<'a, C, E, S, K> {
         let k = add_plane(
             self.nodes,
             self.k,
-            Alignments::default(),
-            Anchors::default(),
+            LayoutAlignments::default(),
+            LayoutAnchors::default(),
             self.z + 1,
         );
         build(Builder {
@@ -98,7 +101,7 @@ impl<'a, C, E, S, K: Into<Parent> + Copy> Builder<'a, C, E, S, K> {
     }
 }
 impl<'a, C, E, K: Into<Parent> + Copy> Builder<'a, C, E, Empty, K> {
-    pub fn bounds(self, bounds: BoundsB) -> Self {
+    pub fn bounds(self, bounds: Bounds) -> Self {
         match self.k.into() {
             Parent::R => {}
             Parent::S(x) => self.nodes[x].b = bounds.0,
@@ -136,11 +139,11 @@ impl<'a, C, E, K: Into<Parent> + Copy> Builder<'a, C, E, NonEmpty, K> {
     }
 }
 impl<'a, C, E> Builder<'a, C, E, Empty, Pidx> {
-    pub fn align(self, align: AlignmentsB) -> Self {
+    pub fn align(self, align: Alignments) -> Self {
         self.nodes[self.k].align = align.0;
         self
     }
-    pub fn anchors(self, anchors: AnchorsB) -> Self {
+    pub fn anchors(self, anchors: Anchors) -> Self {
         self.nodes[self.k].anchor = anchors.0;
         self
     }
@@ -181,7 +184,7 @@ fn add_empty<P: Into<Parent> + Copy>(
     ns: &mut Nodes,
     direction: Direction,
     p: P,
-    b: Bounds,
+    b: LayoutBounds,
 ) -> Sidx {
     let i = ns.s.insert(Split {
         parent: p.into(),
@@ -198,8 +201,8 @@ fn add_empty<P: Into<Parent> + Copy>(
 fn add_plane<P: Into<Parent> + Copy>(
     ns: &mut Nodes,
     p: P,
-    align: Alignments,
-    anchor: Anchors,
+    align: LayoutAlignments,
+    anchor: LayoutAnchors,
     z: u16,
 ) -> Pidx {
     let i = ns.p.insert(Plane {
@@ -207,7 +210,7 @@ fn add_plane<P: Into<Parent> + Copy>(
         children: vec![],
         direction: Direction::V,
         r: Rect::ZERO,
-        b: Bounds::default(),
+        b: LayoutBounds::default(),
         align,
         anchor,
         focus: 0,
@@ -217,7 +220,7 @@ fn add_plane<P: Into<Parent> + Copy>(
     i
 }
 
-impl Default for Alignments {
+impl Default for LayoutAlignments {
     fn default() -> Self {
         Self {
             x: Alignment::default(),
@@ -230,7 +233,7 @@ impl Default for Alignment {
         Self::Start
     }
 }
-impl Default for Anchors {
+impl Default for LayoutAnchors {
     fn default() -> Self {
         Self {
             x: Anchor::default(),
@@ -244,19 +247,19 @@ impl Default for Anchor {
     }
 }
 
-impl From<()> for AlignmentsB {
+impl From<()> for Alignments {
     fn from(_: ()) -> Self {
-        AlignmentsB(Alignments::default())
+        Alignments(LayoutAlignments::default())
     }
 }
-impl From<()> for BoundsB {
+impl From<()> for Bounds {
     fn from(_: ()) -> Self {
-        BoundsB(Bounds::default())
+        Bounds(LayoutBounds::default())
     }
 }
-impl From<()> for AnchorsB {
+impl From<()> for Anchors {
     fn from(_: ()) -> Self {
-        AnchorsB(Anchors::default())
+        Anchors(LayoutAnchors::default())
     }
 }
 pub trait BoundsDsl: Sized {
@@ -281,71 +284,89 @@ pub trait BoundsDsl: Sized {
     }
 }
 impl BoundsDsl for () {
-    type Output = BoundsB;
+    type Output = Bounds;
     fn w(self, v: impl Into<Bound> + Copy) -> Self::Output {
-        BoundsB(Bounds::default()).w(v)
+        Bounds(LayoutBounds::default()).w(v)
     }
     fn min_w(self, v: impl Into<Bound>) -> Self::Output {
-        BoundsB(Bounds::default()).min_w(v)
+        Bounds(LayoutBounds::default()).min_w(v)
     }
     fn max_w(self, v: impl Into<Bound>) -> Self::Output {
-        BoundsB(Bounds::default()).max_w(v)
+        Bounds(LayoutBounds::default()).max_w(v)
     }
     fn h(self, v: impl Into<Bound> + Copy) -> Self::Output {
-        BoundsB(Bounds::default()).h(v)
+        Bounds(LayoutBounds::default()).h(v)
     }
     fn min_h(self, v: impl Into<Bound>) -> Self::Output {
-        BoundsB(Bounds::default()).min_h(v)
+        Bounds(LayoutBounds::default()).min_h(v)
     }
     fn max_h(self, v: impl Into<Bound>) -> Self::Output {
-        BoundsB(Bounds::default()).max_h(v)
+        Bounds(LayoutBounds::default()).max_h(v)
     }
 }
-impl BoundsDsl for BoundsB {
+impl BoundsDsl for Bounds {
     type Output = Self;
     fn w(self, v: impl Into<Bound> + Copy) -> Self {
-        BoundsB::w(self, v)
+        Bounds::w(self, v)
     }
     fn min_w(self, v: impl Into<Bound>) -> Self {
-        BoundsB::min_w(self, v)
+        Bounds::min_w(self, v)
     }
     fn max_w(self, v: impl Into<Bound>) -> Self {
-        BoundsB::max_w(self, v)
+        Bounds::max_w(self, v)
     }
     fn h(self, v: impl Into<Bound> + Copy) -> Self {
-        BoundsB::h(self, v)
+        Bounds::h(self, v)
     }
     fn min_h(self, v: impl Into<Bound>) -> Self {
-        BoundsB::min_h(self, v)
+        Bounds::min_h(self, v)
     }
     fn max_h(self, v: impl Into<Bound>) -> Self {
-        BoundsB::max_h(self, v)
+        Bounds::max_h(self, v)
     }
 }
-impl Dsl<Anchor> for AnchorsB {
+impl Dsl<Anchor> for Anchors {
     type Output = Self;
     fn x(self, v: Anchor) -> Self {
-        AnchorsB::x(self, v)
+        Anchors::x(self, v)
     }
     fn y(self, v: Anchor) -> Self {
-        AnchorsB::y(self, v)
+        Anchors::y(self, v)
     }
 }
 impl Dsl<Bound> for () {
-    type Output = BoundsB;
+    type Output = Bounds;
     fn x(self, v: Bound) -> Self::Output {
-        BoundsB(Bounds::default()).w(v)
+        Bounds(LayoutBounds::default()).w(v)
     }
     fn y(self, v: Bound) -> Self::Output {
-        BoundsB(Bounds::default()).h(v)
+        Bounds(LayoutBounds::default()).h(v)
     }
 }
-impl Dsl<Bound> for BoundsB {
+impl Dsl<Bound> for Bounds {
     type Output = Self;
     fn x(self, v: Bound) -> Self {
         self.w(v)
     }
     fn y(self, v: Bound) -> Self {
+        self.h(v)
+    }
+}
+impl Dsl<LBound> for () {
+    type Output = Bounds;
+    fn x(self, v: LBound) -> Self::Output {
+        Bounds(LayoutBounds::default()).w(v)
+    }
+    fn y(self, v: LBound) -> Self::Output {
+        Bounds(LayoutBounds::default()).h(v)
+    }
+}
+impl Dsl<LBound> for Bounds {
+    type Output = Self;
+    fn x(self, v: LBound) -> Self {
+        self.w(v)
+    }
+    fn y(self, v: LBound) -> Self {
         self.h(v)
     }
 }
@@ -362,58 +383,58 @@ pub trait Dsl<T: Copy>: Sized {
 }
 
 impl Dsl<Alignment> for () {
-    type Output = AlignmentsB;
+    type Output = Alignments;
     fn x(self, v: Alignment) -> Self::Output {
-        AlignmentsB(Alignments::default()).x(v)
+        Alignments(LayoutAlignments::default()).x(v)
     }
     fn y(self, v: Alignment) -> Self::Output {
-        AlignmentsB(Alignments::default()).y(v)
+        Alignments(LayoutAlignments::default()).y(v)
     }
 }
-impl Dsl<Alignment> for AlignmentsB {
+impl Dsl<Alignment> for Alignments {
     type Output = Self;
     fn x(self, v: Alignment) -> Self {
-        AlignmentsB::x(self, v)
+        Alignments::x(self, v)
     }
     fn y(self, v: Alignment) -> Self {
-        AlignmentsB::y(self, v)
+        Alignments::y(self, v)
     }
 }
 impl Dsl<Anchor> for () {
-    type Output = AnchorsB;
+    type Output = Anchors;
     fn x(self, v: Anchor) -> Self::Output {
-        AnchorsB(Anchors::default()).x(v)
+        Anchors(LayoutAnchors::default()).x(v)
     }
     fn y(self, v: Anchor) -> Self::Output {
-        AnchorsB(Anchors::default()).y(v)
+        Anchors(LayoutAnchors::default()).y(v)
     }
 }
-pub struct AlignmentsB(Alignments);
-impl AlignmentsB {
+pub struct Alignments(LayoutAlignments);
+impl Alignments {
     pub fn x(self, x: Alignment) -> Self {
-        Self(Alignments { x, ..self.0 })
+        Self(LayoutAlignments { x, ..self.0 })
     }
     pub fn y(self, y: Alignment) -> Self {
-        Self(Alignments { y, ..self.0 })
+        Self(LayoutAlignments { y, ..self.0 })
     }
     pub fn both(self, a: Alignment) -> Self {
-        Self(Alignments {
+        Self(LayoutAlignments {
             x: a,
             y: a,
             ..self.0
         })
     }
 }
-pub struct AnchorsB(Anchors);
-impl AnchorsB {
+pub struct Anchors(LayoutAnchors);
+impl Anchors {
     pub fn x(self, x: Anchor) -> Self {
-        Self(Anchors { x, ..self.0 })
+        Self(LayoutAnchors { x, ..self.0 })
     }
     pub fn y(self, y: Anchor) -> Self {
-        Self(Anchors { y, ..self.0 })
+        Self(LayoutAnchors { y, ..self.0 })
     }
     pub fn both(self, a: Anchor) -> Self {
-        Self(Anchors {
+        Self(LayoutAnchors {
             x: a,
             y: a,
             ..self.0
@@ -421,8 +442,8 @@ impl AnchorsB {
     }
 }
 
-pub struct BoundsB(Bounds);
-impl BoundsB {
+pub struct Bounds(LayoutBounds);
+impl Bounds {
     pub fn w(self, w: impl Into<Bound> + Copy) -> Self {
         self.min_w(w).max_w(w)
     }
@@ -431,23 +452,23 @@ impl BoundsB {
     }
     pub fn max_w(self, w: impl Into<Bound>) -> Self {
         let w: LayoutBound = w.into().into();
-        Self(Bounds { max_w: w, ..self.0 })
+        Self(LayoutBounds { max_w: w, ..self.0 })
     }
     pub fn max_h(self, h: impl Into<Bound>) -> Self {
         let h: LayoutBound = h.into().into();
-        Self(Bounds { max_h: h, ..self.0 })
+        Self(LayoutBounds { max_h: h, ..self.0 })
     }
     pub fn min_w(self, w: impl Into<Bound>) -> Self {
         let w: LayoutBound = w.into().into();
-        Self(Bounds { min_w: w, ..self.0 })
+        Self(LayoutBounds { min_w: w, ..self.0 })
     }
     pub fn min_h(self, h: impl Into<Bound>) -> Self {
         let h: LayoutBound = h.into().into();
-        Self(Bounds { min_h: h, ..self.0 })
+        Self(LayoutBounds { min_h: h, ..self.0 })
     }
 }
-impl From<BoundsB> for LayoutBounds {
-    fn from(value: BoundsB) -> Self {
+impl From<Bounds> for LayoutBounds {
+    fn from(value: Bounds) -> Self {
         Self {
             max_w: value.0.max_w.into(),
             min_w: value.0.min_w.into(),

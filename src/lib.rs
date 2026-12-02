@@ -5,7 +5,7 @@ mod storage;
 pub use builder::Builder;
 use builder::*;
 pub use builder::{
-    AlignmentsB, AnchorsB, Bound, Bound::*, BoundsB, BoundsDsl, Dsl, LBound, LBound::*,
+    Alignments, Anchors, Bound, Bound::*, Bounds, BoundsDsl, Dsl, LBound, LBound::*,
 };
 use crossterm::{
     cursor::{Hide, MoveTo, Show},
@@ -14,8 +14,9 @@ use crossterm::{
     terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode},
 };
 pub use crossterm::{event::KeyCode, style::Color};
+use layout::Bounds as LayoutBounds;
 use layout::*;
-pub use layout::{Alignment, Anchor, Direction, FocusDirection, Rect, leaf};
+pub use layout::{Alignment, Anchor, Direction, FocusDirection, Rect};
 pub use screen::Screen;
 use std::io::{self, stdout};
 use std::time::Duration;
@@ -25,24 +26,24 @@ use storage::{
     widgets::Widgets,
 };
 
-pub struct LBoundsB(leaf::LBounds);
-pub fn lbounds() -> LBoundsB {
-    LBoundsB(leaf::LBounds::default())
+pub struct LBounds(leaf::LBounds);
+pub fn lbounds() -> LBounds {
+    LBounds(leaf::LBounds::default())
 }
-impl From<LBoundsB> for Bounds {
-    fn from(value: LBoundsB) -> Self {
+impl From<LBounds> for LayoutBounds {
+    fn from(value: LBounds) -> Self {
         value.0.into()
     }
 }
-impl LBoundsB {
+impl LBounds {
     pub fn min_w(self, w: LBound) -> Self {
-        LBoundsB(LBounds {
+        LBounds(leaf::LBounds {
             min_w: w.into(),
             ..self.0
         })
     }
     pub fn max_w(self, w: LBound) -> Self {
-        LBoundsB(LBounds {
+        LBounds(leaf::LBounds {
             max_w: w.into(),
             ..self.0
         })
@@ -51,13 +52,13 @@ impl LBoundsB {
         self.min_w(w).max_w(w)
     }
     pub fn min_h(self, h: LBound) -> Self {
-        LBoundsB(leaf::LBounds {
+        LBounds(leaf::LBounds {
             min_h: h.into(),
             ..self.0
         })
     }
     pub fn max_h(self, h: LBound) -> Self {
-        LBoundsB(leaf::LBounds {
+        LBounds(leaf::LBounds {
             max_h: h.into(),
             ..self.0
         })
@@ -69,8 +70,8 @@ impl LBoundsB {
 
 pub trait Widget<C, E> {
     fn draw(&mut self, r: Rect, screen: &mut Screen, focused: bool);
-    fn bounds(&self) -> LBoundsB {
-        LBoundsB(leaf::LBounds::default())
+    fn bounds(&self) -> LBounds {
+        LBounds(leaf::LBounds::default())
     }
     fn behaviour(&mut self, event: KeyEvent, ctx: &mut C) -> Response<E>;
 }
@@ -116,7 +117,7 @@ impl<C, E> Ui<C, E> {
     }
     pub fn split(&mut self, d: Direction, w: Box<dyn Widget<C, E>>, split_b: Bounds) {
         self.nodes
-            .split(&mut self.widgets, d, self.focus, w, split_b);
+            .split(&mut self.widgets, d, self.focus, w, split_b.into());
     }
     pub fn add(&mut self, w: Box<dyn Widget<C, E>>) {
         let p = self.nodes[self.focus].parent;
