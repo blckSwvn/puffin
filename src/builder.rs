@@ -145,8 +145,12 @@ impl<'a, C, E> Builder<'a, C, E, Empty, Pidx> {
         self
     }
     pub fn z(self, z_off: u16) -> Self {
-        let z = (self.z - 1).checked_add(z_off).expect("z overflow");
-        self.nodes[self.k].z = self.z - 1 + z_off;
+        let z = self
+            .z
+            .checked_sub(1)
+            .and_then(|z| z.checked_add(z_off))
+            .expect("invalid z offset");
+        self.nodes[self.k].z = z;
         Self {
             nodes: self.nodes,
             widgets: self.widgets,
@@ -240,10 +244,151 @@ impl Default for Anchor {
     }
 }
 
-pub struct AlignmentsB(Alignments);
-pub fn alignments() -> AlignmentsB {
-    AlignmentsB(Alignments::default())
+impl From<()> for AlignmentsB {
+    fn from(_: ()) -> Self {
+        AlignmentsB(Alignments::default())
+    }
 }
+impl From<()> for BoundsB {
+    fn from(_: ()) -> Self {
+        BoundsB(Bounds::default())
+    }
+}
+impl From<()> for AnchorsB {
+    fn from(_: ()) -> Self {
+        AnchorsB(Anchors::default())
+    }
+}
+pub trait BoundsDsl: Sized {
+    type Output;
+    fn w(self, v: impl Into<Bound> + Copy) -> Self::Output;
+    fn min_w(self, v: impl Into<Bound>) -> Self::Output;
+    fn max_w(self, v: impl Into<Bound>) -> Self::Output;
+    fn h(self, v: impl Into<Bound> + Copy) -> Self::Output;
+    fn min_h(self, v: impl Into<Bound>) -> Self::Output;
+    fn max_h(self, v: impl Into<Bound>) -> Self::Output;
+    fn both_min(self, v: impl Into<Bound> + Copy) -> Self::Output
+    where
+        Self::Output: BoundsDsl<Output = Self::Output>,
+    {
+        self.min_w(v).min_h(v)
+    }
+    fn both_max(self, v: impl Into<Bound> + Copy) -> Self::Output
+    where
+        Self::Output: BoundsDsl<Output = Self::Output>,
+    {
+        self.max_w(v).max_h(v)
+    }
+}
+impl BoundsDsl for () {
+    type Output = BoundsB;
+    fn w(self, v: impl Into<Bound> + Copy) -> Self::Output {
+        BoundsB(Bounds::default()).w(v)
+    }
+    fn min_w(self, v: impl Into<Bound>) -> Self::Output {
+        BoundsB(Bounds::default()).min_w(v)
+    }
+    fn max_w(self, v: impl Into<Bound>) -> Self::Output {
+        BoundsB(Bounds::default()).max_w(v)
+    }
+    fn h(self, v: impl Into<Bound> + Copy) -> Self::Output {
+        BoundsB(Bounds::default()).h(v)
+    }
+    fn min_h(self, v: impl Into<Bound>) -> Self::Output {
+        BoundsB(Bounds::default()).min_h(v)
+    }
+    fn max_h(self, v: impl Into<Bound>) -> Self::Output {
+        BoundsB(Bounds::default()).max_h(v)
+    }
+}
+impl BoundsDsl for BoundsB {
+    type Output = Self;
+    fn w(self, v: impl Into<Bound> + Copy) -> Self {
+        BoundsB::w(self, v)
+    }
+    fn min_w(self, v: impl Into<Bound>) -> Self {
+        BoundsB::min_w(self, v)
+    }
+    fn max_w(self, v: impl Into<Bound>) -> Self {
+        BoundsB::max_w(self, v)
+    }
+    fn h(self, v: impl Into<Bound> + Copy) -> Self {
+        BoundsB::h(self, v)
+    }
+    fn min_h(self, v: impl Into<Bound>) -> Self {
+        BoundsB::min_h(self, v)
+    }
+    fn max_h(self, v: impl Into<Bound>) -> Self {
+        BoundsB::max_h(self, v)
+    }
+}
+impl Dsl<Anchor> for AnchorsB {
+    type Output = Self;
+    fn x(self, v: Anchor) -> Self {
+        AnchorsB::x(self, v)
+    }
+    fn y(self, v: Anchor) -> Self {
+        AnchorsB::y(self, v)
+    }
+}
+impl Dsl<Bound> for () {
+    type Output = BoundsB;
+    fn x(self, v: Bound) -> Self::Output {
+        BoundsB(Bounds::default()).w(v)
+    }
+    fn y(self, v: Bound) -> Self::Output {
+        BoundsB(Bounds::default()).h(v)
+    }
+}
+impl Dsl<Bound> for BoundsB {
+    type Output = Self;
+    fn x(self, v: Bound) -> Self {
+        self.w(v)
+    }
+    fn y(self, v: Bound) -> Self {
+        self.h(v)
+    }
+}
+pub trait Dsl<T: Copy>: Sized {
+    type Output;
+    fn x(self, v: T) -> Self::Output;
+    fn y(self, v: T) -> Self::Output;
+    fn both(self, v: T) -> Self::Output
+    where
+        Self::Output: Dsl<T, Output = Self::Output>,
+    {
+        self.x(v).y(v)
+    }
+}
+
+impl Dsl<Alignment> for () {
+    type Output = AlignmentsB;
+    fn x(self, v: Alignment) -> Self::Output {
+        AlignmentsB(Alignments::default()).x(v)
+    }
+    fn y(self, v: Alignment) -> Self::Output {
+        AlignmentsB(Alignments::default()).y(v)
+    }
+}
+impl Dsl<Alignment> for AlignmentsB {
+    type Output = Self;
+    fn x(self, v: Alignment) -> Self {
+        AlignmentsB::x(self, v)
+    }
+    fn y(self, v: Alignment) -> Self {
+        AlignmentsB::y(self, v)
+    }
+}
+impl Dsl<Anchor> for () {
+    type Output = AnchorsB;
+    fn x(self, v: Anchor) -> Self::Output {
+        AnchorsB(Anchors::default()).x(v)
+    }
+    fn y(self, v: Anchor) -> Self::Output {
+        AnchorsB(Anchors::default()).y(v)
+    }
+}
+pub struct AlignmentsB(Alignments);
 impl AlignmentsB {
     pub fn x(self, x: Alignment) -> Self {
         Self(Alignments { x, ..self.0 })
@@ -251,11 +396,15 @@ impl AlignmentsB {
     pub fn y(self, y: Alignment) -> Self {
         Self(Alignments { y, ..self.0 })
     }
+    pub fn both(self, a: Alignment) -> Self {
+        Self(Alignments {
+            x: a,
+            y: a,
+            ..self.0
+        })
+    }
 }
 pub struct AnchorsB(Anchors);
-pub fn anchors() -> AnchorsB {
-    AnchorsB(Anchors::default())
-}
 impl AnchorsB {
     pub fn x(self, x: Anchor) -> Self {
         Self(Anchors { x, ..self.0 })
@@ -263,46 +412,42 @@ impl AnchorsB {
     pub fn y(self, y: Anchor) -> Self {
         Self(Anchors { y, ..self.0 })
     }
+    pub fn both(self, a: Anchor) -> Self {
+        Self(Anchors {
+            x: a,
+            y: a,
+            ..self.0
+        })
+    }
 }
 
 pub struct BoundsB(Bounds);
-pub fn bounds() -> BoundsB {
-    BoundsB(Bounds::default())
-}
 impl BoundsB {
-    pub fn w(self, w: LBound) -> Self {
-        self.min_w(w.into()).max_w(w.into())
+    pub fn w(self, w: impl Into<Bound> + Copy) -> Self {
+        self.min_w(w).max_w(w)
     }
-    pub fn h(self, h: LBound) -> Self {
-        self.min_h(h.into()).max_h(h.into())
+    pub fn h(self, h: impl Into<Bound> + Copy) -> Self {
+        self.min_h(h).max_h(h)
     }
-    pub fn max_w(self, w: LBound) -> Self {
-        Self(Bounds {
-            max_w: w.into(),
-            ..self.0
-        })
+    pub fn max_w(self, w: impl Into<Bound>) -> Self {
+        let w: LayoutBound = w.into().into();
+        Self(Bounds { max_w: w, ..self.0 })
     }
-    pub fn max_h(self, h: LBound) -> Self {
-        Self(Bounds {
-            max_h: h.into(),
-            ..self.0
-        })
+    pub fn max_h(self, h: impl Into<Bound>) -> Self {
+        let h: LayoutBound = h.into().into();
+        Self(Bounds { max_h: h, ..self.0 })
     }
-    pub fn min_w(self, w: LBound) -> Self {
-        Self(Bounds {
-            min_w: w.into(),
-            ..self.0
-        })
+    pub fn min_w(self, w: impl Into<Bound>) -> Self {
+        let w: LayoutBound = w.into().into();
+        Self(Bounds { min_w: w, ..self.0 })
     }
-    pub fn min_h(self, h: LBound) -> Self {
-        Self(Bounds {
-            min_h: h.into(),
-            ..self.0
-        })
+    pub fn min_h(self, h: impl Into<Bound>) -> Self {
+        let h: LayoutBound = h.into().into();
+        Self(Bounds { min_h: h, ..self.0 })
     }
 }
-impl From<LBoundsB> for LayoutBounds {
-    fn from(value: LBoundsB) -> Self {
+impl From<BoundsB> for LayoutBounds {
+    fn from(value: BoundsB) -> Self {
         Self {
             max_w: value.0.max_w.into(),
             min_w: value.0.min_w.into(),
@@ -336,6 +481,7 @@ impl From<LBound> for LayoutLBound {
         }
     }
 }
+#[derive(Clone, Copy)]
 pub enum Bound {
     L(LBound),
     Fit,

@@ -21,9 +21,9 @@ pub mod leaf {
         Abs(u16),
         Rel(f32),
     }
+    //LBounds != Bounds
     #[derive(Clone, Copy, PartialEq)]
     pub struct LBounds {
-        //LBounds != Bounds
         pub max_w: LBound,
         pub min_w: LBound,
         pub max_h: LBound,
@@ -198,11 +198,13 @@ pub struct Anchors {
     pub x: Anchor,
     pub y: Anchor,
 }
+#[derive(Clone, Copy)]
 pub enum Alignment {
     Start,
     Center,
     End,
 }
+#[derive(Clone, Copy, Debug)]
 pub enum Anchor {
     Abs(u16),
     Off(u16),

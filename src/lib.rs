@@ -5,7 +5,7 @@ mod storage;
 pub use builder::Builder;
 use builder::*;
 pub use builder::{
-    AlignmentsB, AnchorsB, Bound, Bound::*, BoundsB, LBound, LBound::*, alignments, anchors, bounds,
+    AlignmentsB, AnchorsB, Bound, Bound::*, BoundsB, BoundsDsl, Dsl, LBound, LBound::*,
 };
 use crossterm::{
     cursor::{Hide, MoveTo, Show},
@@ -28,6 +28,11 @@ use storage::{
 pub struct LBoundsB(leaf::LBounds);
 pub fn lbounds() -> LBoundsB {
     LBoundsB(leaf::LBounds::default())
+}
+impl From<LBoundsB> for Bounds {
+    fn from(value: LBoundsB) -> Self {
+        value.0.into()
+    }
 }
 impl LBoundsB {
     pub fn min_w(self, w: LBound) -> Self {
