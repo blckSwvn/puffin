@@ -260,8 +260,8 @@ impl AnchorsB {
     pub fn x(self, x: Anchor) -> Self {
         Self(Anchors { x, ..self.0 })
     }
-    pub fn y(self, x: Anchor) -> Self {
-        Self(Anchors { x, ..self.0 })
+    pub fn y(self, y: Anchor) -> Self {
+        Self(Anchors { y, ..self.0 })
     }
 }
 

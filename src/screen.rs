@@ -79,6 +79,8 @@ pub struct Screen {
     old: Vec<Cell>,
     graphemes: Vec<Arc<str>>,
     lookup: HashMap<Arc<str>, u32>,
+    //graphemes & lookup will grow indefinitely its fine even at 60k
+    //mem ussage for screen is in a few mb's according to intern_memory_usage
     w: u16,
     h: u16,
 }
@@ -255,5 +257,94 @@ mod tests {
             "Two buffers: {} bytes",
             cells * 2 * std::mem::size_of::<Cell>()
         );
+    }
+
+    #[test]
+    fn intern_memory_usage() {
+        use std::mem::{size_of, size_of_val};
+        fn unique_grapheme(mut i: usize) -> String {
+            // Four base-64 combining marks give us 16,777,216 unique graphemes.
+            let mut s = String::with_capacity(9);
+            s.push('a');
+            for _ in 0..4 {
+                let digit = (i & 63) as u32;
+                s.push(char::from_u32(0x0300 + digit).unwrap());
+                i >>= 6;
+            }
+
+            s
+        }
+        fn fmt(n: usize) -> String {
+            let s = n.to_string();
+            let mut result = String::new();
+
+            for (i, c) in s.chars().enumerate() {
+                if i > 0 && (s.len() - i) % 3 == 0 {
+                    result.push(',');
+                }
+                result.push(c);
+            }
+
+            result
+        }
+        fn report(screen: &Screen, count: usize) {
+            let cell_size = size_of::<Cell>();
+            let curr_bytes = screen.curr.capacity() * cell_size;
+            let old_bytes = screen.old.capacity() * cell_size;
+            let grapheme_vec_bytes = screen.graphemes.capacity() * size_of::<Arc<str>>();
+            // Actual UTF-8 payload stored in the Arc allocations.
+            let string_bytes: usize = screen.graphemes.iter().map(|s| s.len()).sum();
+            // Arc allocation header: strong and weak reference counters.
+            let arc_overhead = screen.graphemes.len() * 2 * size_of::<usize>();
+            let hashmap_capacity = screen.lookup.capacity();
+            // Approximate number of underlying HashMap buckets.
+            let buckets = if hashmap_capacity == 0 {
+                0
+            } else {
+                (hashmap_capacity * 8 + 6) / 7
+            };
+            let hashmap_bytes = buckets * size_of::<(Arc<str>, u32)>() + buckets;
+            let total = size_of_val(screen)
+                + curr_bytes
+                + old_bytes
+                + grapheme_vec_bytes
+                + string_bytes
+                + arc_overhead
+                + hashmap_bytes;
+            println!("\n=== {:>12} unique graphemes ===", fmt(count));
+            println!("Screen struct:       {:>12} bytes", size_of::<Screen>());
+            println!("Cell buffers:        {:>12} bytes", curr_bytes + old_bytes);
+            println!(
+                "Grapheme Vec:        {:>12} bytes (capacity: {})",
+                grapheme_vec_bytes,
+                screen.graphemes.capacity()
+            );
+            println!("String payload:      {:>12} bytes", string_bytes);
+            println!("Arc overhead:        {:>12} bytes", arc_overhead);
+            println!(
+                "HashMap:             {:>12} bytes (capacity: {})",
+                hashmap_bytes, hashmap_capacity
+            );
+            println!(
+                "TOTAL ESTIMATED:     {:>12} bytes | {:.2} MB | {:.4} GB",
+                total,
+                total as f64 / 1_000_000.0,
+                total as f64 / 1_000_000_000.0
+            );
+        }
+        let mut screen = Screen::new(188, 48);
+        // Incrementally populate the same interning table.
+        let checkpoints = [0, 1_000, 10_000, 60_000, 100_000, 1_000_000];
+        let mut inserted = 0;
+        for target in checkpoints {
+            while inserted < target {
+                let grapheme = unique_grapheme(inserted);
+                screen.intern(&grapheme);
+                inserted += 1;
+            }
+            assert_eq!(screen.graphemes.len(), target);
+            assert_eq!(screen.lookup.len(), target);
+            report(&screen, target);
+        }
     }
 }

@@ -647,7 +647,7 @@ impl Nodes {
             let (y, r) = match anchor.y {
                 Anchor::Off(y) => (y, pr),
                 Anchor::Abs(y) => (y, rr),
-                Anchor::Rel2Screen(y) => ((y * rr.w as f32) as u16, rr),
+                Anchor::Rel2Screen(y) => ((y * rr.h as f32) as u16, rr),
                 Anchor::Rel2Parent(y) => ((y * pr.h as f32) as u16, pr),
             };
             let y = y + r.y;
