@@ -643,7 +643,6 @@ impl Nodes {
                 Anchor::Rel2Parent(x) => ((x * pr.w as f32) as u16, pr),
             };
             let x = x + r.x;
-            let x = x.min(r.x + r.w);
             let (y, r) = match anchor.y {
                 Anchor::Off(y) => (y, pr),
                 Anchor::Abs(y) => (y, rr),
@@ -651,7 +650,6 @@ impl Nodes {
                 Anchor::Rel2Parent(y) => ((y * pr.h as f32) as u16, pr),
             };
             let y = y + r.y;
-            let y = y.min(r.y + r.h);
             match align.x {
                 Alignment::Start => cr.x = x,
                 Alignment::Center => cr.x = x.saturating_sub(cr.w / 2),
@@ -662,6 +660,9 @@ impl Nodes {
                 Alignment::Center => cr.y = y.saturating_sub(cr.h / 2),
                 Alignment::End => cr.y = y.saturating_sub(cr.h),
             }
+            // Keep the plane inside the screen, not its parent.
+            cr.x = cr.x.min(rr.w.saturating_sub(cr.w));
+            cr.y = cr.y.min(rr.h.saturating_sub(cr.h));
         }
         for c in c.iter() {
             match *c {

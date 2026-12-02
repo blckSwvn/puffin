@@ -167,8 +167,11 @@ impl<C, E> Ui<C, E> {
                     }
                     let temporary_hook = panic::take_hook();
                     drop(temporary_hook);
-                    let original = Arc::try_unwrap(Arc::clone(&self.original_hook))
-                        .unwrap_or_else(|_| unreachable!());
+                    let replacement: Arc<Box<dyn Fn(&panic::PanicHookInfo<'_>) + Send + Sync>> =
+                        Arc::new(Box::new(|_| {}));
+                    let original =
+                        Arc::try_unwrap(std::mem::replace(&mut self.original_hook, replacement))
+                            .unwrap_or_else(|_| unreachable!());
                     panic::set_hook(original);
                 }
             }
