@@ -16,7 +16,13 @@ use layout::*;
 pub use layout::{Alignment, Anchor, Direction, FocusDirection, Rect};
 pub use screen::Screen;
 use std::{
+    collections::VecDeque,
     io::{self, stdout},
+    sync::{
+        Arc, Condvar, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
     time::Duration,
 };
 pub use storage::nodes::Lidx;
@@ -31,15 +37,53 @@ pub trait Widget<App, Res> {
     fn bounds(&self) -> LBounds {
         LBounds::default()
     }
-    fn behaviour(&mut self, event: KeyEvent, app: &mut App) -> Res;
+    fn behaviour(&mut self, event: KeyEvent, app: &mut App, invalidate: &Invalidator) -> Res;
 }
 
+pub struct Pending {
+    redraw: bool,
+    recalc: Vec<Lidx>,
+    events: VecDeque<Event>,
+}
+pub struct WakeUp(Mutex<Pending>, Condvar);
+impl WakeUp {
+    fn new() -> Self {
+        Self(
+            Mutex::new(Pending {
+                redraw: false,
+                recalc: vec![],
+                events: VecDeque::new(),
+            }),
+            Condvar::new(),
+        )
+    }
+    fn push_event(&self, event: Event) {
+        self.0.lock().unwrap().events.push_back(event);
+        self.1.notify_one();
+    }
+}
+
+pub struct Invalidator(Arc<WakeUp>);
+impl Invalidator {
+    pub fn redraw(&self) {
+        self.0.0.lock().unwrap().redraw = true;
+        self.0.1.notify_one();
+    }
+    pub fn recalc(&self, l: Lidx) {
+        let mut a = self.0.0.lock().unwrap();
+        a.redraw = true;
+        a.recalc.push(l);
+        drop(a);
+        self.0.1.notify_one();
+    }
+}
 pub struct Ui<App, Res> {
     pub focus: Lidx,
     widgets: Widgets<App, Res>,
     nodes: Nodes,
     screen: Screen,
     quit: bool,
+    invalidate: Invalidator,
 }
 use std::io::Write;
 trait Focus {
@@ -81,7 +125,6 @@ impl<App, Res> Ui<App, Res> {
         self.quit = true;
     }
 }
-use std::sync::{Arc, atomic::AtomicBool};
 impl<App, Res> Ui<App, Res> {
     pub fn run<F>(&mut self, app: &mut App, mut handler: F) -> io::Result<()>
     where
@@ -152,27 +195,73 @@ impl<App, Res> Ui<App, Res> {
         }
         let _guard = guard()?;
         self.draw(app)?;
-        while !self.quit {
-            if crossterm::event::poll(Duration::from_millis(34))? {
-                let event = crossterm::event::read()?;
-                let mut handler = |x| {
-                    let b = self.widgets[self.nodes[self.focus].w].behaviour(x, app);
-                    handler(x, b, app, self)
-                };
-                match event {
-                    Event::Resize(w, h) => {
-                        self.screen = Screen::new(w, h);
-                        self.nodes.resize(&self.widgets, w, h);
-                    }
-                    Event::Key(x) => handler(x),
-                    Event::Mouse(_) => {
-                        panic!("puffin does not and will not support mouse events")
-                    }
-                    _ => {}
+        let stop = Arc::new(AtomicBool::new(false));
+        let input_stop = Arc::clone(&stop);
+        let wakeup = Arc::clone(&self.invalidate.0);
+        let crossterm_thread = thread::spawn(move || -> io::Result<()> {
+            while !input_stop.load(Ordering::Relaxed) {
+                if crossterm::event::poll(Duration::from_millis(200))? {
+                    wakeup.push_event(crossterm::event::read()?);
                 }
             }
-            self.draw(app)?;
-        }
+            Ok(())
+        });
+        let result = (|| -> io::Result<()> {
+            while !self.quit {
+                let (events, redraw, recalc) = {
+                    let mut pending = self.invalidate.0.0.lock().unwrap();
+                    while pending.events.is_empty()
+                        && !pending.redraw
+                        && pending.recalc.is_empty()
+                        && !self.quit
+                    {
+                        pending = self.invalidate.0.1.wait(pending).unwrap();
+                    }
+                    (
+                        std::mem::take(&mut pending.events),
+                        std::mem::take(&mut pending.redraw),
+                        std::mem::take(&mut pending.recalc),
+                    )
+                };
+                for event in events {
+                    match event {
+                        Event::Resize(w, h) => {
+                            self.screen = Screen::new(w, h);
+                            self.nodes.resize(&self.widgets, w, h);
+                            self.invalidate.redraw();
+                        }
+                        Event::Key(x) => {
+                            let result = self.widgets[self.nodes[self.focus].w].behaviour(
+                                x,
+                                app,
+                                &self.invalidate,
+                            );
+                            handler(x, result, app, self);
+                            self.invalidate.redraw();
+                        }
+                        Event::Mouse(_) => {
+                            panic!("puffin does not and will not support mouse events");
+                        }
+                        _ => {}
+                    }
+                }
+                let needs_draw = redraw || !recalc.is_empty();
+                for leaf in recalc {
+                    let parent = self.nodes[leaf].parent;
+                    self.nodes.recalc(&self.widgets, parent);
+                }
+                if needs_draw {
+                    self.draw(app)?;
+                }
+            }
+            Ok(())
+        })();
+        stop.store(true, Ordering::Relaxed);
+        let input_result = crossterm_thread
+            .join()
+            .map_err(|_| io::Error::other("Crossterm input thread panicked"))?;
+        result?;
+        input_result?;
         Ok(())
     }
     fn draw(&mut self, app: &mut App) -> std::io::Result<()> {
@@ -200,6 +289,7 @@ pub fn new<App, Res>(
         widgets,
         screen: Screen::new(w, h),
         quit: false,
+        invalidate: Invalidator(Arc::new(WakeUp::new())),
     };
     build(Builder::new(
         &mut puffin.nodes,
