@@ -113,23 +113,23 @@ pub mod widgets {
         #[cfg(debug_assertions)]
         generation: u16,
     }
-    struct Slot<C, E> {
-        widget: Option<Box<dyn Widget<C, E>>>,
+    struct Slot<A, C, E> {
+        widget: Option<Box<dyn Widget<A, C, E>>>,
         #[cfg(debug_assertions)]
         generation: u16,
     }
-    pub struct Widgets<C, E> {
-        w: Vec<Slot<C, E>>,
+    pub struct Widgets<A, C, E> {
+        w: Vec<Slot<A, C, E>>,
         free: Vec<u16>,
     }
-    impl<C, E> Widgets<C, E> {
+    impl<A, C, E> Widgets<A, C, E> {
         pub fn new() -> Self {
             Self {
                 w: vec![],
                 free: vec![],
             }
         }
-        pub fn insert(&mut self, w: Box<dyn Widget<C, E>>) -> Widx {
+        pub fn insert(&mut self, w: Box<dyn Widget<A, C, E>>) -> Widx {
             if let Some(i) = self.free.pop() {
                 let slot = &mut self.w[i as usize];
                 slot.widget = Some(w);
@@ -152,7 +152,7 @@ pub mod widgets {
                 }
             }
         }
-        pub fn remove(&mut self, w: Widx) -> Box<dyn Widget<C, E>> {
+        pub fn remove(&mut self, w: Widx) -> Box<dyn Widget<A, C, E>> {
             let slot = &mut self.w[w.i as usize];
             #[cfg(debug_assertions)]
             assert_eq!(slot.generation, w.generation, "Stale widget index!");
@@ -164,15 +164,19 @@ pub mod widgets {
             self.free.push(w.i);
             widget
         }
-        pub fn replace(&mut self, i: Widx, widget: Box<dyn Widget<C, E>>) -> Box<dyn Widget<C, E>> {
+        pub fn replace(
+            &mut self,
+            i: Widx,
+            widget: Box<dyn Widget<A, C, E>>,
+        ) -> Box<dyn Widget<A, C, E>> {
             let slot = &mut self.w[i.i as usize];
             #[cfg(debug_assertions)]
             assert_eq!(slot.generation, i.generation, "Stale Widx index");
             std::mem::replace(slot.widget.as_mut().unwrap(), widget)
         }
     }
-    impl<C, E> std::ops::Index<Widx> for Widgets<C, E> {
-        type Output = Box<dyn Widget<C, E>>;
+    impl<A, C, E> std::ops::Index<Widx> for Widgets<A, C, E> {
+        type Output = Box<dyn Widget<A, C, E>>;
         fn index(&self, i: Widx) -> &Self::Output {
             let slot = &self.w[i.i as usize];
             #[cfg(debug_assertions)]
@@ -180,7 +184,7 @@ pub mod widgets {
             slot.widget.as_ref().unwrap()
         }
     }
-    impl<C, E> std::ops::IndexMut<Widx> for Widgets<C, E> {
+    impl<A, C, E> std::ops::IndexMut<Widx> for Widgets<A, C, E> {
         fn index_mut(&mut self, i: Widx) -> &mut Self::Output {
             let slot = &mut self.w[i.i as usize];
             #[cfg(debug_assertions)]
@@ -279,7 +283,7 @@ pub mod nodes {
                 Self::P(x) => &mut n[x].r,
             }
         }
-        pub fn bounds<C, E>(self, n: &Nodes, ws: &Widgets<C, E>) -> Bounds {
+        pub fn bounds<A, C, E>(self, n: &Nodes, ws: &Widgets<A, C, E>) -> Bounds {
             match self {
                 Self::S(x) => n[x].b,
                 Self::P(x) => n[x].b,
@@ -291,7 +295,12 @@ pub mod nodes {
         pub fn is_empty(&self) -> bool {
             self.root.children.is_empty()
         }
-        pub fn new<C, E>(w: u16, h: u16, _: &mut Widgets<C, E>, direction: Direction) -> Self {
+        pub fn new<A, C, E>(
+            w: u16,
+            h: u16,
+            _: &mut Widgets<A, C, E>,
+            direction: Direction,
+        ) -> Self {
             let (l, s, p) = (Fvec::new(), Fvec::new(), Fvec::new());
             Self {
                 root: Root {
@@ -309,11 +318,11 @@ pub mod nodes {
     }
 
     impl L {
-        pub fn add<C, E>(
+        pub fn add<A, C, E>(
             n: &mut Nodes,
-            ws: &mut Widgets<C, E>,
+            ws: &mut Widgets<A, C, E>,
             parent: Parent,
-            w: Box<dyn W<C, E>>,
+            w: Box<dyn W<A, C, E>>,
         ) -> Lidx {
             let w = ws.insert(w);
             let lidx = n.l.insert(Self {
@@ -325,12 +334,12 @@ pub mod nodes {
             n.recalc(ws, n[lidx].parent);
             lidx
         }
-        pub fn split<C, E>(
+        pub fn split<A, C, E>(
             n: &mut Nodes,
-            ws: &mut Widgets<C, E>,
+            ws: &mut Widgets<A, C, E>,
             d: Direction,
             f: Lidx,
-            w: Box<dyn W<C, E>>,
+            w: Box<dyn W<A, C, E>>,
             split_b: Bounds,
         ) -> (Lidx, Sidx) {
             let p = n[f].parent;
@@ -348,12 +357,12 @@ pub mod nodes {
         }
     }
     impl S {
-        pub fn add<C, E>(
+        pub fn add<A, C, E>(
             ns: &mut Nodes,
-            ws: &mut Widgets<C, E>,
+            ws: &mut Widgets<A, C, E>,
             direction: Direction,
             p: Parent,
-            w: Box<dyn W<C, E>>,
+            w: Box<dyn W<A, C, E>>,
             b: Bounds,
         ) -> (Lidx, Sidx) {
             let s = ns.s.insert(S {
