@@ -26,26 +26,20 @@ use storage::{
     *,
 };
 
-pub trait Widget<App, Cmd, Err> {
+pub trait Widget<App, Res> {
     fn draw(&mut self, app: &mut App, r: Rect, screen: &mut Screen, focused: bool);
     fn bounds(&self) -> LBounds {
         LBounds::default()
     }
-    fn behaviour(&mut self, event: KeyEvent, app: &mut App) -> Res<Cmd, Err>;
+    fn behaviour(&mut self, event: KeyEvent, app: &mut App) -> Res;
 }
 
-pub struct Ui<App, Cmd, Err> {
+pub struct Ui<App, Res> {
     pub focus: Lidx,
-    widgets: Widgets<App, Cmd, Err>,
+    widgets: Widgets<App, Res>,
     nodes: Nodes,
     screen: Screen,
     quit: bool,
-}
-pub enum Res<Cmd, Err> {
-    Ignored,
-    Consumed,
-    Cmd(Cmd),
-    Err(Err),
 }
 use std::io::Write;
 trait Focus {
@@ -61,7 +55,7 @@ impl Focus for FocusDirection {
         ns.focus(f, self).unwrap_or(f)
     }
 }
-impl<App, Cmd, Err> Ui<App, Cmd, Err> {
+impl<App, Res> Ui<App, Res> {
     #[allow(private_bounds)]
     pub fn focus<F: Focus>(&mut self, f: F) {
         self.focus = f.focus(self.focus, &mut self.nodes);
@@ -71,15 +65,13 @@ impl<App, Cmd, Err> Ui<App, Cmd, Err> {
             self.quit()
         }
     }
-    pub fn change_widget(&mut self, w: impl Widget<App, Cmd, Err> + 'static) {
+    pub fn change_widget(&mut self, w: impl Widget<App, Res> + 'static) {
         self.nodes.change_widget(self.focus, &mut self.widgets, w);
     }
     pub fn spawn<K, B>(&mut self, build: B)
     where
         K: Into<Parent> + Copy,
-        B: FnOnce(
-            Builder<'_, App, Cmd, Err, Empty, Parent>,
-        ) -> Builder<'_, App, Cmd, Err, NonEmpty, K>,
+        B: FnOnce(Builder<'_, App, Res, Empty, Parent>) -> Builder<'_, App, Res, NonEmpty, K>,
     {
         let p = self.nodes[self.focus].parent;
         build(Builder::new(&mut self.nodes, &mut self.widgets, p));
@@ -90,10 +82,10 @@ impl<App, Cmd, Err> Ui<App, Cmd, Err> {
     }
 }
 use std::sync::{Arc, atomic::AtomicBool};
-impl<App, Cmd, Err> Ui<App, Cmd, Err> {
+impl<App, Res> Ui<App, Res> {
     pub fn run<F>(&mut self, app: &mut App, mut handler: F) -> io::Result<()>
     where
-        F: FnMut(KeyEvent, Res<Cmd, Err>, &mut App, &mut Ui<App, Cmd, Err>),
+        F: FnMut(KeyEvent, Res, &mut App, &mut Ui<App, Res>),
     {
         fn guard() -> io::Result<impl Drop> {
             use std::panic;
@@ -196,12 +188,10 @@ impl<App, Cmd, Err> Ui<App, Cmd, Err> {
     }
 }
 
-pub fn new<App, Cmd, Err>(
+pub fn new<App, Res>(
     direction: Direction,
-    build: impl FnOnce(
-        Builder<'_, App, Cmd, Err, Empty, Parent>,
-    ) -> Builder<'_, App, Cmd, Err, NonEmpty, Parent>,
-) -> Ui<App, Cmd, Err> {
+    build: impl FnOnce(Builder<'_, App, Res, Empty, Parent>) -> Builder<'_, App, Res, NonEmpty, Parent>,
+) -> Ui<App, Res> {
     let (w, h) = crossterm::terminal::size().unwrap();
     let mut widgets = Widgets::new();
     let mut puffin = Ui {
@@ -220,16 +210,16 @@ pub fn new<App, Cmd, Err>(
     puffin
 }
 
-pub fn sketch<App, Cmd, Err>(
+pub fn sketch<App, Res>(
     n: &Nodes,
-    widgets: &mut Widgets<App, Cmd, Err>,
+    widgets: &mut Widgets<App, Res>,
     focus: Lidx,
     app: &mut App,
     curr: &mut Screen,
 ) {
-    fn draw_content<App, Cmd, Err>(
+    fn draw_content<App, Res>(
         n: &Nodes,
-        w: &mut Widgets<App, Cmd, Err>,
+        w: &mut Widgets<App, Res>,
         idx: Nidx,
         focus: Lidx,
         app: &mut App,
@@ -253,9 +243,9 @@ pub fn sketch<App, Cmd, Err>(
         }
     }
 
-    fn draw_layer<App, Cmd, Err>(
+    fn draw_layer<App, Res>(
         n: &Nodes,
-        w: &mut Widgets<App, Cmd, Err>,
+        w: &mut Widgets<App, Res>,
         mut planes: Vec<Pidx>,
         focus: Lidx,
         app: &mut App,

@@ -316,7 +316,7 @@ impl Rect {
 }
 
 impl Nodes {
-    pub fn resize<A, C, E>(&mut self, ws: &Widgets<A, C, E>, w: u16, h: u16) {
+    pub fn resize<A, R>(&mut self, ws: &Widgets<A, R>, w: u16, h: u16) {
         self.root.w = w;
         self.root.h = h;
         let c = std::mem::take(&mut self.root.children);
@@ -330,7 +330,7 @@ impl Nodes {
         }
         self.root.children = c;
     }
-    pub fn propegate_fit<A, C, E>(&mut self, ws: &Widgets<A, C, E>, i: Parent) -> Parent {
+    pub fn propegate_fit<A, R>(&mut self, ws: &Widgets<A, R>, i: Parent) -> Parent {
         let (c, d, propegate_further) = match i {
             Parent::S(x) => {
                 let Split {
@@ -448,7 +448,7 @@ impl Nodes {
             i
         }
     }
-    fn distrobute<A, C, E>(&mut self, ws: &Widgets<A, C, E>, i: Parent) {
+    fn distrobute<A, R>(&mut self, ws: &Widgets<A, R>, i: Parent) {
         let (children, direction, pr, pb) = match i {
             Parent::S(x) => {
                 let Split {
@@ -675,7 +675,7 @@ impl Nodes {
         }
         *i.mut_children(self) = c;
     }
-    pub fn recalc<A, C, E>(&mut self, ws: &Widgets<A, C, E>, i: Parent) {
+    pub fn recalc<A, R>(&mut self, ws: &Widgets<A, R>, i: Parent) {
         let i = self.propegate_fit(ws, i);
         self.distrobute(ws, i);
         self.recalc_pos(i);
@@ -742,11 +742,11 @@ impl Nodes {
             }
         }
     }
-    pub fn change_widget<A, C, E>(
+    pub fn change_widget<A, R>(
         &mut self,
         f: Lidx,
-        ws: &mut Widgets<A, C, E>,
-        w: impl Widget<A, C, E> + 'static,
+        ws: &mut Widgets<A, R>,
+        w: impl Widget<A, R> + 'static,
     ) {
         let e = w.bounds() != ws[self[f].w].bounds();
         ws.replace(self[f].w, Box::new(w));
@@ -755,25 +755,20 @@ impl Nodes {
             self.recalc(ws, p);
         }
     }
-    pub fn add<A, C, E>(
-        &mut self,
-        ws: &mut Widgets<A, C, E>,
-        w: Box<dyn Widget<A, C, E>>,
-        p: Parent,
-    ) {
+    pub fn add<A, R>(&mut self, ws: &mut Widgets<A, R>, w: Box<dyn Widget<A, R>>, p: Parent) {
         Leaf::add(self, ws, p, w);
     }
-    pub fn split<A, C, E>(
+    pub fn split<A, R>(
         &mut self,
-        ws: &mut Widgets<A, C, E>,
+        ws: &mut Widgets<A, R>,
         d: Direction,
         f: Lidx,
-        w: Box<dyn Widget<A, C, E>>,
+        w: Box<dyn Widget<A, R>>,
         b: Bounds,
     ) -> Sidx {
         Leaf::split(self, ws, d, f, w, b).1
     }
-    pub fn close<A, C, E>(&mut self, ws: &mut Widgets<A, C, E>, f: &mut Lidx) -> Result<(), ()> {
+    pub fn close<A, R>(&mut self, ws: &mut Widgets<A, R>, f: &mut Lidx) -> Result<(), ()> {
         let last = {
             let p = self[*f].parent;
             let (focus, c) = match p {

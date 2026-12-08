@@ -4,9 +4,9 @@ use crate::layout::{
     Bounds as LayoutBounds, LBound as LayoutLBound, LBounds as LayoutLBounds,
 };
 use std::{marker::PhantomData, num::NonZeroU16};
-pub struct Builder<'a, A, C, E, S, K: Into<Parent> + Copy> {
+pub struct Builder<'a, A, R, S, K: Into<Parent> + Copy> {
     nodes: &'a mut Nodes,
-    widgets: &'a mut Widgets<A, C, E>,
+    widgets: &'a mut Widgets<A, R>,
     k: K,
     z: u16,
     marker: PhantomData<fn() -> S>,
@@ -25,8 +25,8 @@ pub mod k {
 pub struct Empty;
 pub struct NonEmpty;
 
-impl<'a, A, C, E, S, K: Into<Parent> + Copy> Builder<'a, A, C, E, S, K> {
-    pub fn add(self, w: impl Widget<A, C, E> + 'static) -> Builder<'a, A, C, E, NonEmpty, K> {
+impl<'a, A, R, S, K: Into<Parent> + Copy> Builder<'a, A, R, S, K> {
+    pub fn add(self, w: impl Widget<A, R> + 'static) -> Builder<'a, A, R, NonEmpty, K> {
         add(self.nodes, self.widgets, self.k, w);
         Builder {
             nodes: self.nodes,
@@ -38,9 +38,9 @@ impl<'a, A, C, E, S, K: Into<Parent> + Copy> Builder<'a, A, C, E, S, K> {
     }
     pub fn add_with_ref<L>(
         self,
-        w: impl Widget<A, C, E> + 'static,
+        w: impl Widget<A, R> + 'static,
         b: L,
-    ) -> Builder<'a, A, C, E, NonEmpty, K>
+    ) -> Builder<'a, A, R, NonEmpty, K>
     where
         L: FnOnce(Lidx),
     {
@@ -56,10 +56,10 @@ impl<'a, A, C, E, S, K: Into<Parent> + Copy> Builder<'a, A, C, E, S, K> {
     }
     pub fn split_from_ref(
         self,
-        w: impl Widget<A, C, E> + 'static,
+        w: impl Widget<A, R> + 'static,
         l: Lidx,
         d: Direction,
-    ) -> Builder<'a, A, C, E, NonEmpty, Sidx> {
+    ) -> Builder<'a, A, R, NonEmpty, Sidx> {
         let k = self
             .nodes
             .split(self.widgets, d, l, Box::new(w), layout::Bounds::default());
@@ -71,9 +71,9 @@ impl<'a, A, C, E, S, K: Into<Parent> + Copy> Builder<'a, A, C, E, S, K> {
             marker: PhantomData,
         }
     }
-    fn direction<B>(self, d: Direction, build: B) -> Builder<'a, A, C, E, NonEmpty, Parent>
+    fn direction<B>(self, d: Direction, build: B) -> Builder<'a, A, R, NonEmpty, Parent>
     where
-        B: FnOnce(Builder<'a, A, C, E, Empty, Parent>) -> Builder<'a, A, C, E, NonEmpty, Parent>,
+        B: FnOnce(Builder<'a, A, R, Empty, Parent>) -> Builder<'a, A, R, NonEmpty, Parent>,
     {
         let k = add_empty(self.nodes, d, self.k, LayoutBounds::default()).into();
         build(Builder {
@@ -84,25 +84,25 @@ impl<'a, A, C, E, S, K: Into<Parent> + Copy> Builder<'a, A, C, E, S, K> {
             marker: PhantomData,
         })
     }
-    pub fn vertical<B>(self, build: B) -> Builder<'a, A, C, E, NonEmpty, Parent>
+    pub fn vertical<B>(self, build: B) -> Builder<'a, A, R, NonEmpty, Parent>
     where
-        B: FnOnce(Builder<'a, A, C, E, Empty, Parent>) -> Builder<'a, A, C, E, NonEmpty, Parent>,
+        B: FnOnce(Builder<'a, A, R, Empty, Parent>) -> Builder<'a, A, R, NonEmpty, Parent>,
     {
         let (k, z) = (self.k.into(), self.z);
         let new = self.direction(Direction::V, build).finish();
         Builder { k, z, ..new }
     }
-    pub fn horizontal<B>(self, build: B) -> Builder<'a, A, C, E, NonEmpty, Parent>
+    pub fn horizontal<B>(self, build: B) -> Builder<'a, A, R, NonEmpty, Parent>
     where
-        B: FnOnce(Builder<'a, A, C, E, Empty, Parent>) -> Builder<'a, A, C, E, NonEmpty, Parent>,
+        B: FnOnce(Builder<'a, A, R, Empty, Parent>) -> Builder<'a, A, R, NonEmpty, Parent>,
     {
         let (k, z) = (self.k.into(), self.z);
         let new = self.direction(Direction::H, build).finish();
         Builder { k, z, ..new }
     }
-    pub fn plane<B>(self, build: B) -> Builder<'a, A, C, E, NonEmpty, Pidx>
+    pub fn plane<B>(self, build: B) -> Builder<'a, A, R, NonEmpty, Pidx>
     where
-        B: FnOnce(Builder<'a, A, C, E, Empty, Pidx>) -> Builder<'a, A, C, E, NonEmpty, Pidx>,
+        B: FnOnce(Builder<'a, A, R, Empty, Pidx>) -> Builder<'a, A, R, NonEmpty, Pidx>,
     {
         let k = add_plane(
             self.nodes,
@@ -121,7 +121,7 @@ impl<'a, A, C, E, S, K: Into<Parent> + Copy> Builder<'a, A, C, E, S, K> {
         .finish()
     }
 }
-impl<'a, A, C, E, K: Into<Parent> + Copy> Builder<'a, A, C, E, Empty, K> {
+impl<'a, A, R, K: Into<Parent> + Copy> Builder<'a, A, R, Empty, K> {
     pub fn bounds(self, bounds: impl FnOnce(Bounds) -> Bounds) -> Self {
         match self.k.into() {
             Parent::R => {}
@@ -131,12 +131,12 @@ impl<'a, A, C, E, K: Into<Parent> + Copy> Builder<'a, A, C, E, Empty, K> {
         self
     }
 }
-impl<'a, A, C, E> Builder<'a, A, C, E, Empty, Parent> {
+impl<'a, A, R> Builder<'a, A, R, Empty, Parent> {
     pub fn new(
         nodes: &'a mut Nodes,
-        widgets: &'a mut Widgets<A, C, E>,
+        widgets: &'a mut Widgets<A, R>,
         mut p: Parent,
-    ) -> Builder<'a, A, C, E, Empty, Parent> {
+    ) -> Builder<'a, A, R, Empty, Parent> {
         let z = loop {
             match p {
                 Parent::R => break 0,
@@ -153,13 +153,13 @@ impl<'a, A, C, E> Builder<'a, A, C, E, Empty, Parent> {
         }
     }
 }
-impl<'a, A, C, E, K: Into<Parent> + Copy> Builder<'a, A, C, E, NonEmpty, K> {
+impl<'a, A, R, K: Into<Parent> + Copy> Builder<'a, A, R, NonEmpty, K> {
     fn finish(self) -> Self {
         self.nodes.propegate_fit(self.widgets, self.k.into());
         self
     }
 }
-impl<'a, A, C, E> Builder<'a, A, C, E, Empty, Pidx> {
+impl<'a, A, R> Builder<'a, A, R, Empty, Pidx> {
     pub fn align(self, align: impl FnOnce(Alignments) -> Alignments) -> Self {
         self.nodes[self.k].align = align(Alignments::default()).into();
         self
@@ -185,11 +185,11 @@ impl<'a, A, C, E> Builder<'a, A, C, E, Empty, Pidx> {
     }
 }
 
-fn add<A, C, E, P: Into<Parent>>(
+fn add<A, R, P: Into<Parent>>(
     ns: &mut Nodes,
-    ws: &mut Widgets<A, C, E>,
+    ws: &mut Widgets<A, R>,
     p: P,
-    w: impl Widget<A, C, E> + 'static,
+    w: impl Widget<A, R> + 'static,
 ) -> Lidx {
     let w = ws.insert(Box::new(w));
     let p = p.into();
