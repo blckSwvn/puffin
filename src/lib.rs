@@ -41,6 +41,7 @@ pub trait Widget<App, Res> {
 }
 
 pub struct Pending {
+    pause: bool,
     redraw: bool,
     recalc: Vec<Lidx>,
     events: VecDeque<Event>,
@@ -50,6 +51,7 @@ impl WakeUp {
     fn new() -> Self {
         Self(
             Mutex::new(Pending {
+                pause: false,
                 redraw: false,
                 recalc: vec![],
                 events: VecDeque::new(),
@@ -57,24 +59,25 @@ impl WakeUp {
             Condvar::new(),
         )
     }
-    fn push_event(&self, event: Event) {
-        self.0.lock().unwrap().events.push_back(event);
-        self.1.notify_one();
-    }
 }
 
 pub struct Invalidator(Arc<WakeUp>);
 impl Invalidator {
     pub fn redraw(&self) {
-        self.0.0.lock().unwrap().redraw = true;
-        self.0.1.notify_one();
+        let mut p = self.0.0.lock().unwrap();
+        if !p.pause {
+            p.redraw = true;
+            self.0.1.notify_one();
+        }
     }
     pub fn recalc(&self, l: Lidx) {
         let mut a = self.0.0.lock().unwrap();
-        a.redraw = true;
-        a.recalc.push(l);
-        drop(a);
-        self.0.1.notify_one();
+        if !a.pause {
+            a.redraw = true;
+            a.recalc.push(l);
+            drop(a);
+            self.0.1.notify_one();
+        }
     }
 }
 pub struct Ui<App, Res> {
@@ -82,8 +85,9 @@ pub struct Ui<App, Res> {
     widgets: Widgets<App, Res>,
     nodes: Nodes,
     screen: Screen,
-    quit: bool,
+    quit: Arc<AtomicBool>,
     invalidate: Invalidator,
+    guard: Option<Box<dyn Drop>>,
 }
 use std::io::Write;
 trait Focus {
@@ -122,101 +126,137 @@ impl<App, Res> Ui<App, Res> {
         self.nodes.recalc(&self.widgets, p);
     }
     pub fn quit(&mut self) {
-        self.quit = true;
+        self.quit.store(true, Ordering::Relaxed);
+        self.invalidate.0.1.notify_all();
     }
+    pub fn suspend(&mut self) {
+        if self.guard.is_some() {
+            let mut p = self.invalidate.0.0.lock().unwrap();
+            p.pause = true;
+            p.events.clear();
+            self.invalidate.0.1.notify_all();
+        }
+        self.guard = None;
+    }
+    pub fn resume(&mut self) -> io::Result<()> {
+        if self.guard.is_none() {
+            self.guard = Some(Box::new(guard()?));
+            self.screen = Screen::new(self.nodes.root.w, self.nodes.root.h);
+            //critical needs to consume any leftover keys such as from proccesses that write to
+            //stdin
+            while crossterm::event::poll(Duration::ZERO)? {
+                crossterm::event::read()?;
+            }
+            let mut p = self.invalidate.0.0.lock().unwrap();
+            p.events.clear();
+            p.pause = false;
+            p.redraw = true;
+            self.invalidate.0.1.notify_all();
+        }
+        Ok(())
+    }
+}
+fn guard() -> io::Result<impl Drop> {
+    use std::panic;
+    use std::sync::atomic::Ordering;
+    //critical cannot be omitted since LeaveAlternateScreen is not idempotent
+    let exited = Arc::new(AtomicBool::new(false));
+    let original_hook = Arc::new(panic::take_hook());
+    let hook_exited = Arc::clone(&exited);
+    let hook_original = Arc::clone(&original_hook);
+    panic::set_hook(Box::new(move |info| {
+        if !hook_exited.swap(true, Ordering::SeqCst) {
+            let mut out = stdout();
+            let _ = execute!(out, LeaveAlternateScreen, Show);
+            let _ = disable_raw_mode();
+            let _ = out.flush();
+        }
+        hook_original(info);
+    }));
+    struct T {
+        exited: Arc<AtomicBool>,
+        original_hook: Arc<Box<dyn Fn(&panic::PanicHookInfo<'_>) + Send + Sync>>,
+    }
+    impl Drop for T {
+        fn drop(&mut self) {
+            if !self.exited.swap(true, Ordering::SeqCst) {
+                let mut out = stdout();
+                let _ = execute!(out, LeaveAlternateScreen, Show);
+                let _ = disable_raw_mode();
+                let _ = out.flush();
+            }
+            let temporary_hook = panic::take_hook();
+            drop(temporary_hook);
+            let replacement: Arc<Box<dyn Fn(&panic::PanicHookInfo<'_>) + Send + Sync>> =
+                Arc::new(Box::new(|_| {}));
+            let original = Arc::try_unwrap(std::mem::replace(&mut self.original_hook, replacement))
+                .unwrap_or_else(|_| unreachable!());
+            panic::set_hook(original);
+        }
+    }
+    let result = (|| {
+        crossterm::terminal::enable_raw_mode()?;
+        execute!(
+            stdout(),
+            EnterAlternateScreen,
+            Clear(ClearType::All),
+            MoveTo(0, 0),
+            Hide
+        )?;
+        Ok::<_, io::Error>(())
+    })();
+    if let Err(err) = result {
+        let _ = disable_raw_mode();
+        let temporary_hook = panic::take_hook();
+        drop(temporary_hook);
+        let original = Arc::try_unwrap(original_hook).unwrap_or_else(|_| unreachable!());
+        panic::set_hook(original);
+        return Err(err);
+    }
+    Ok(T {
+        exited,
+        original_hook,
+    })
 }
 impl<App, Res> Ui<App, Res> {
     pub fn run<F>(&mut self, app: &mut App, mut handler: F) -> io::Result<()>
     where
         F: FnMut(KeyEvent, Res, &mut App, &mut Ui<App, Res>),
     {
-        fn guard() -> io::Result<impl Drop> {
-            use std::panic;
-            use std::sync::atomic::Ordering;
-            //critical cannot be omitted since LeaveAlternateScreen is not idempotent
-            let exited = Arc::new(AtomicBool::new(false));
-            let original_hook = Arc::new(panic::take_hook());
-            let hook_exited = Arc::clone(&exited);
-            let hook_original = Arc::clone(&original_hook);
-            panic::set_hook(Box::new(move |info| {
-                if !hook_exited.swap(true, Ordering::SeqCst) {
-                    let mut out = stdout();
-                    let _ = execute!(out, LeaveAlternateScreen, Show);
-                    let _ = disable_raw_mode();
-                    let _ = out.flush();
-                }
-                hook_original(info);
-            }));
-            struct T {
-                exited: Arc<AtomicBool>,
-                original_hook: Arc<Box<dyn Fn(&panic::PanicHookInfo<'_>) + Send + Sync>>,
-            }
-            impl Drop for T {
-                fn drop(&mut self) {
-                    if !self.exited.swap(true, Ordering::SeqCst) {
-                        let mut out = stdout();
-                        let _ = execute!(out, LeaveAlternateScreen, Show);
-                        let _ = disable_raw_mode();
-                        let _ = out.flush();
-                    }
-                    let temporary_hook = panic::take_hook();
-                    drop(temporary_hook);
-                    let replacement: Arc<Box<dyn Fn(&panic::PanicHookInfo<'_>) + Send + Sync>> =
-                        Arc::new(Box::new(|_| {}));
-                    let original =
-                        Arc::try_unwrap(std::mem::replace(&mut self.original_hook, replacement))
-                            .unwrap_or_else(|_| unreachable!());
-                    panic::set_hook(original);
-                }
-            }
-            let result = (|| {
-                crossterm::terminal::enable_raw_mode()?;
-                execute!(
-                    stdout(),
-                    EnterAlternateScreen,
-                    Clear(ClearType::All),
-                    MoveTo(0, 0),
-                    Hide
-                )?;
-                Ok::<_, io::Error>(())
-            })();
-            if let Err(err) = result {
-                let _ = disable_raw_mode();
-                let temporary_hook = panic::take_hook();
-                drop(temporary_hook);
-                let original = Arc::try_unwrap(original_hook).unwrap_or_else(|_| unreachable!());
-                panic::set_hook(original);
-                return Err(err);
-            }
-            Ok(T {
-                exited,
-                original_hook,
-            })
-        }
-        let _guard = guard()?;
+        self.guard = Some(Box::new(guard()?));
         self.draw(app)?;
-        let stop = Arc::new(AtomicBool::new(false));
-        let input_stop = Arc::clone(&stop);
+        let input_stop = self.quit.clone();
         let wakeup = Arc::clone(&self.invalidate.0);
         let crossterm_thread = thread::spawn(move || -> io::Result<()> {
             while !input_stop.load(Ordering::Relaxed) {
                 if crossterm::event::poll(Duration::from_millis(200))? {
-                    wakeup.push_event(crossterm::event::read()?);
+                    let mut pending = wakeup.0.lock().unwrap();
+                    if pending.pause {
+                        continue;
+                    }
+                    let event = crossterm::event::read()?;
+                    pending.events.push_back(event);
+                    wakeup.1.notify_one();
                 }
             }
             Ok(())
         });
         let result = (|| -> io::Result<()> {
-            while !self.quit {
+            while !self.quit.load(Ordering::Relaxed) {
                 let (events, redraw, recalc) = {
                     let mut pending = self.invalidate.0.0.lock().unwrap();
-                    while pending.events.is_empty()
-                        && !pending.redraw
-                        && pending.recalc.is_empty()
-                        && !self.quit
+                    while !self.quit.load(Ordering::Relaxed)
+                        && (pending.pause
+                            || (pending.events.is_empty()
+                                && !pending.redraw
+                                && pending.recalc.is_empty()))
                     {
                         pending = self.invalidate.0.1.wait(pending).unwrap();
                     }
+                    if self.quit.load(Ordering::Relaxed) {
+                        break;
+                    }
+
                     (
                         std::mem::take(&mut pending.events),
                         std::mem::take(&mut pending.redraw),
@@ -244,19 +284,24 @@ impl<App, Res> Ui<App, Res> {
                         }
                         _ => {}
                     }
+                    if self.invalidate.0.0.lock().unwrap().pause {
+                        break;
+                    }
                 }
+                let paused = self.invalidate.0.0.lock().unwrap().pause;
                 let needs_draw = redraw || !recalc.is_empty();
-                for leaf in recalc {
-                    let parent = self.nodes[leaf].parent;
-                    self.nodes.recalc(&self.widgets, parent);
-                }
-                if needs_draw {
-                    self.draw(app)?;
+                if !paused {
+                    for leaf in recalc {
+                        let parent = self.nodes[leaf].parent;
+                        self.nodes.recalc(&self.widgets, parent);
+                    }
+                    if needs_draw {
+                        self.draw(app)?;
+                    }
                 }
             }
             Ok(())
         })();
-        stop.store(true, Ordering::Relaxed);
         let input_result = crossterm_thread
             .join()
             .map_err(|_| io::Error::other("Crossterm input thread panicked"))?;
@@ -288,8 +333,9 @@ pub fn new<App, Res>(
         nodes: Nodes::new(w, h, &mut widgets, direction),
         widgets,
         screen: Screen::new(w, h),
-        quit: false,
+        quit: Arc::new(AtomicBool::new(false)),
         invalidate: Invalidator(Arc::new(WakeUp::new())),
+        guard: None,
     };
     build(Builder::new(
         &mut puffin.nodes,
