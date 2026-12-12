@@ -319,16 +319,7 @@ impl Nodes {
     pub fn resize<A, R>(&mut self, ws: &Widgets<A, R>, w: u16, h: u16) {
         self.root.w = w;
         self.root.h = h;
-        let c = std::mem::take(&mut self.root.children);
-        for c in &c {
-            let p = match *c {
-                Nidx::S(x) => self[x].parent,
-                Nidx::L(x) => self[x].parent,
-                Nidx::P(x) => self[x].parent,
-            };
-            self.recalc(ws, p);
-        }
-        self.root.children = c;
+        self.recalc(ws, Parent::R);
     }
     pub fn propegate_fit<A, R>(&mut self, ws: &Widgets<A, R>, i: Parent) -> Parent {
         let (c, d, propegate_further) = match i {
