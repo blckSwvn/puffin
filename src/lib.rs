@@ -124,7 +124,12 @@ impl<App, Res> Ui<App, Res> {
         B: FnOnce(Builder<'_, App, Res, Empty, Parent>) -> Builder<'_, App, Res, NonEmpty, K>,
     {
         let p = self.nodes[self.focus].parent;
-        build(Builder::new(&mut self.nodes, &mut self.widgets, p));
+        build(Builder::new(
+            self.invalidate.clone(),
+            &mut self.nodes,
+            &mut self.widgets,
+            p,
+        ));
         self.nodes.recalc(&self.widgets, p);
     }
     pub fn quit(&mut self) {
@@ -231,6 +236,15 @@ impl<App, Res> Ui<App, Res> {
         let wakeup = Arc::clone(&self.invalidate.0);
         let crossterm_thread = thread::spawn(move || -> io::Result<()> {
             while !input_stop.load(Ordering::Relaxed) {
+                {
+                    let mut pending = wakeup.0.lock().unwrap();
+                    while pending.pause && !input_stop.load(Ordering::Relaxed) {
+                        pending = wakeup.1.wait(pending).unwrap();
+                    }
+                }
+                if input_stop.load(Ordering::Relaxed) {
+                    break;
+                }
                 if crossterm::event::poll(Duration::from_millis(200))? {
                     let mut pending = wakeup.0.lock().unwrap();
                     if pending.pause {
@@ -323,7 +337,6 @@ impl<App, Res> Ui<App, Res> {
         Ok(())
     }
 }
-
 pub fn new<App, Res>(
     direction: Direction,
     build: impl FnOnce(Builder<'_, App, Res, Empty, Parent>) -> Builder<'_, App, Res, NonEmpty, Parent>,
@@ -340,6 +353,7 @@ pub fn new<App, Res>(
         guard: None,
     };
     build(Builder::new(
+        puffin.invalidate.clone(),
         &mut puffin.nodes,
         &mut puffin.widgets,
         Parent::R,

@@ -5,6 +5,7 @@ use crate::layout::{
 };
 use std::{marker::PhantomData, num::NonZeroU16};
 pub struct Builder<'a, A, R, S, K: Into<Parent> + Copy> {
+    pub i: Invalidator,
     nodes: &'a mut Nodes,
     widgets: &'a mut Widgets<A, R>,
     k: K,
@@ -33,6 +34,7 @@ impl<'a, A, R, S, K: Into<Parent> + Copy> Builder<'a, A, R, S, K> {
             widgets: self.widgets,
             k: self.k,
             z: self.z,
+            i: self.i,
             marker: PhantomData,
         }
     }
@@ -51,6 +53,7 @@ impl<'a, A, R, S, K: Into<Parent> + Copy> Builder<'a, A, R, S, K> {
             widgets: self.widgets,
             k: self.k,
             z: self.z,
+            i: self.i,
             marker: PhantomData,
         }
     }
@@ -68,6 +71,7 @@ impl<'a, A, R, S, K: Into<Parent> + Copy> Builder<'a, A, R, S, K> {
             widgets: self.widgets,
             k,
             z: self.z,
+            i: self.i,
             marker: PhantomData,
         }
     }
@@ -81,6 +85,7 @@ impl<'a, A, R, S, K: Into<Parent> + Copy> Builder<'a, A, R, S, K> {
             widgets: self.widgets,
             k,
             z: self.z,
+            i: self.i,
             marker: PhantomData,
         })
     }
@@ -116,6 +121,7 @@ impl<'a, A, R, S, K: Into<Parent> + Copy> Builder<'a, A, R, S, K> {
             widgets: self.widgets,
             k,
             z: self.z + 1,
+            i: self.i,
             marker: PhantomData,
         })
         .finish()
@@ -133,6 +139,7 @@ impl<'a, A, R, K: Into<Parent> + Copy> Builder<'a, A, R, Empty, K> {
 }
 impl<'a, A, R> Builder<'a, A, R, Empty, Parent> {
     pub fn new(
+        invalidator: Invalidator,
         nodes: &'a mut Nodes,
         widgets: &'a mut Widgets<A, R>,
         mut p: Parent,
@@ -149,6 +156,7 @@ impl<'a, A, R> Builder<'a, A, R, Empty, Parent> {
             widgets,
             k: p,
             z,
+            i: invalidator,
             marker: PhantomData,
         }
     }
@@ -180,6 +188,7 @@ impl<'a, A, R> Builder<'a, A, R, Empty, Pidx> {
             widgets: self.widgets,
             k: self.k,
             z,
+            i: self.i,
             marker: PhantomData,
         }
     }
