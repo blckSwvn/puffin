@@ -61,7 +61,9 @@ impl WakeUp {
     }
 }
 
+#[derive(Clone)]
 pub struct Invalidator(Arc<WakeUp>);
+
 impl Invalidator {
     pub fn redraw(&self) {
         let mut p = self.0.0.lock().unwrap();
