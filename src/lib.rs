@@ -80,28 +80,8 @@ impl WakeUp {
     }
 }
 
-// struct Invalidator(WakeUp);
-
-// impl Invalidator {
-//     pub fn redraw(&self) {
-//         let mut p = self.0.0.lock().unwrap();
-//         if !p.pause {
-//             p.redraw = true;
-//             self.0.1.notify_one();
-//         }
-//     }
-//     pub fn recalc(&self, l: Lidx) {
-//         let mut a = self.0.0.lock().unwrap();
-//         if !a.pause {
-//             a.redraw = true;
-//             a.recalc.push(l);
-//             drop(a);
-//             self.0.1.notify_one();
-//         }
-//     }
-// }
 pub struct Ui<App, Res> {
-    pub focus: Lidx,
+    focus: Lidx,
     widgets: Widgets<App, Res>,
     nodes: Nodes,
     screen: Screen,
@@ -123,6 +103,9 @@ impl Focus for FocusDirection {
     }
 }
 impl<App, Res> Ui<App, Res> {
+    pub fn get_focus(&self) -> Lidx {
+        self.focus
+    }
     #[allow(private_bounds)]
     pub fn focus<F: Focus>(&mut self, f: F) {
         self.focus = f.focus(self.focus, &mut self.nodes);
