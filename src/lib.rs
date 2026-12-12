@@ -19,7 +19,7 @@ use std::{
     collections::VecDeque,
     io::{self, stdout},
     sync::{
-        Arc, Condvar, Mutex,
+        Arc, Condvar, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -32,12 +32,31 @@ use storage::{
     *,
 };
 
+static INVALIDATOR: OnceLock<WakeUp> = OnceLock::new();
+pub fn redraw() {
+    let i = INVALIDATOR.get().expect("UI not initialized");
+    let mut p = i.0.lock().unwrap();
+    if !p.pause {
+        p.redraw = true;
+        i.1.notify_one();
+    }
+}
+pub fn recalc(lidx: Lidx) {
+    let i = INVALIDATOR.get().expect("UI not initialized");
+    let mut a = i.0.lock().unwrap();
+    if !a.pause {
+        a.redraw = true;
+        a.recalc.push(lidx);
+        i.1.notify_one();
+    }
+}
+
 pub trait Widget<App, Res> {
     fn draw(&mut self, app: &mut App, r: Rect, screen: &mut Screen, focused: bool);
     fn bounds(&self) -> LBounds {
         LBounds::default()
     }
-    fn behaviour(&mut self, event: KeyEvent, app: &mut App, invalidate: &Invalidator) -> Res;
+    fn behaviour(&mut self, event: KeyEvent, app: &mut App) -> Res;
 }
 
 pub struct Pending {
@@ -61,34 +80,32 @@ impl WakeUp {
     }
 }
 
-#[derive(Clone)]
-pub struct Invalidator(Arc<WakeUp>);
+// struct Invalidator(WakeUp);
 
-impl Invalidator {
-    pub fn redraw(&self) {
-        let mut p = self.0.0.lock().unwrap();
-        if !p.pause {
-            p.redraw = true;
-            self.0.1.notify_one();
-        }
-    }
-    pub fn recalc(&self, l: Lidx) {
-        let mut a = self.0.0.lock().unwrap();
-        if !a.pause {
-            a.redraw = true;
-            a.recalc.push(l);
-            drop(a);
-            self.0.1.notify_one();
-        }
-    }
-}
+// impl Invalidator {
+//     pub fn redraw(&self) {
+//         let mut p = self.0.0.lock().unwrap();
+//         if !p.pause {
+//             p.redraw = true;
+//             self.0.1.notify_one();
+//         }
+//     }
+//     pub fn recalc(&self, l: Lidx) {
+//         let mut a = self.0.0.lock().unwrap();
+//         if !a.pause {
+//             a.redraw = true;
+//             a.recalc.push(l);
+//             drop(a);
+//             self.0.1.notify_one();
+//         }
+//     }
+// }
 pub struct Ui<App, Res> {
     pub focus: Lidx,
     widgets: Widgets<App, Res>,
     nodes: Nodes,
     screen: Screen,
     quit: Arc<AtomicBool>,
-    invalidate: Invalidator,
     guard: Option<Box<dyn Drop>>,
 }
 use std::io::Write;
@@ -124,24 +141,19 @@ impl<App, Res> Ui<App, Res> {
         B: FnOnce(Builder<'_, App, Res, Empty, Parent>) -> Builder<'_, App, Res, NonEmpty, K>,
     {
         let p = self.nodes[self.focus].parent;
-        build(Builder::new(
-            self.invalidate.clone(),
-            &mut self.nodes,
-            &mut self.widgets,
-            p,
-        ));
+        build(Builder::new(&mut self.nodes, &mut self.widgets, p));
         self.nodes.recalc(&self.widgets, p);
     }
     pub fn quit(&mut self) {
         self.quit.store(true, Ordering::Relaxed);
-        self.invalidate.0.1.notify_all();
+        INVALIDATOR.get().unwrap().1.notify_all();
     }
     pub fn suspend(&mut self) {
         if self.guard.is_some() {
-            let mut p = self.invalidate.0.0.lock().unwrap();
+            let mut p = INVALIDATOR.get().unwrap().0.lock().unwrap();
             p.pause = true;
             p.events.clear();
-            self.invalidate.0.1.notify_all();
+            INVALIDATOR.get().unwrap().1.notify_all();
         }
         self.guard = None;
     }
@@ -154,11 +166,11 @@ impl<App, Res> Ui<App, Res> {
             while crossterm::event::poll(Duration::ZERO)? {
                 crossterm::event::read()?;
             }
-            let mut p = self.invalidate.0.0.lock().unwrap();
+            let mut p = INVALIDATOR.get().unwrap().0.lock().unwrap();
             p.events.clear();
             p.pause = false;
             p.redraw = true;
-            self.invalidate.0.1.notify_all();
+            INVALIDATOR.get().unwrap().1.notify_all();
         }
         Ok(())
     }
@@ -233,26 +245,25 @@ impl<App, Res> Ui<App, Res> {
         self.guard = Some(Box::new(guard()?));
         self.draw(app)?;
         let input_stop = self.quit.clone();
-        let wakeup = Arc::clone(&self.invalidate.0);
         let crossterm_thread = thread::spawn(move || -> io::Result<()> {
             while !input_stop.load(Ordering::Relaxed) {
                 {
-                    let mut pending = wakeup.0.lock().unwrap();
+                    let mut pending = INVALIDATOR.get().unwrap().0.lock().unwrap();
                     while pending.pause && !input_stop.load(Ordering::Relaxed) {
-                        pending = wakeup.1.wait(pending).unwrap();
+                        pending = INVALIDATOR.get().unwrap().1.wait(pending).unwrap();
                     }
                 }
                 if input_stop.load(Ordering::Relaxed) {
                     break;
                 }
                 if crossterm::event::poll(Duration::from_millis(200))? {
-                    let mut pending = wakeup.0.lock().unwrap();
+                    let mut pending = INVALIDATOR.get().unwrap().0.lock().unwrap();
                     if pending.pause {
                         continue;
                     }
                     let event = crossterm::event::read()?;
                     pending.events.push_back(event);
-                    wakeup.1.notify_one();
+                    INVALIDATOR.get().unwrap().1.notify_one();
                 }
             }
             Ok(())
@@ -260,14 +271,14 @@ impl<App, Res> Ui<App, Res> {
         let result = (|| -> io::Result<()> {
             while !self.quit.load(Ordering::Relaxed) {
                 let (events, redraw, recalc) = {
-                    let mut pending = self.invalidate.0.0.lock().unwrap();
+                    let mut pending = INVALIDATOR.get().unwrap().0.lock().unwrap();
                     while !self.quit.load(Ordering::Relaxed)
                         && (pending.pause
                             || (pending.events.is_empty()
                                 && !pending.redraw
                                 && pending.recalc.is_empty()))
                     {
-                        pending = self.invalidate.0.1.wait(pending).unwrap();
+                        pending = INVALIDATOR.get().unwrap().1.wait(pending).unwrap();
                     }
                     if self.quit.load(Ordering::Relaxed) {
                         break;
@@ -284,33 +295,34 @@ impl<App, Res> Ui<App, Res> {
                         Event::Resize(w, h) => {
                             self.screen = Screen::new(w, h);
                             self.nodes.resize(&self.widgets, w, h);
-                            self.invalidate.redraw();
+                            crate::redraw();
                         }
                         Event::Key(x) => {
-                            let result = self.widgets[self.nodes[self.focus].w].behaviour(
-                                x,
-                                app,
-                                &self.invalidate,
-                            );
+                            let result = self.widgets[self.nodes[self.focus].w].behaviour(x, app);
+
                             handler(x, result, app, self);
-                            self.invalidate.redraw();
+                            crate::redraw();
                         }
                         Event::Mouse(_) => {
                             panic!("puffin does not and will not support mouse events");
                         }
                         _ => {}
                     }
-                    if self.invalidate.0.0.lock().unwrap().pause {
+
+                    if INVALIDATOR.get().unwrap().0.lock().unwrap().pause {
                         break;
                     }
                 }
-                let paused = self.invalidate.0.0.lock().unwrap().pause;
+
+                let paused = INVALIDATOR.get().unwrap().0.lock().unwrap().pause;
                 let needs_draw = redraw || !recalc.is_empty();
+
                 if !paused {
                     for leaf in recalc {
                         let parent = self.nodes[leaf].parent;
                         self.nodes.recalc(&self.widgets, parent);
                     }
+
                     if needs_draw {
                         self.draw(app)?;
                     }
@@ -342,6 +354,8 @@ pub fn new<App, Res>(
     build: impl FnOnce(Builder<'_, App, Res, Empty, Parent>) -> Builder<'_, App, Res, NonEmpty, Parent>,
 ) -> Ui<App, Res> {
     let (w, h) = crossterm::terminal::size().unwrap();
+    let invalidator = WakeUp::new();
+    let _ = INVALIDATOR.set(invalidator);
     let mut widgets = Widgets::new();
     let mut puffin = Ui {
         focus: FOCUS,
@@ -349,11 +363,9 @@ pub fn new<App, Res>(
         widgets,
         screen: Screen::new(w, h),
         quit: Arc::new(AtomicBool::new(false)),
-        invalidate: Invalidator(Arc::new(WakeUp::new())),
         guard: None,
     };
     build(Builder::new(
-        puffin.invalidate.clone(),
         &mut puffin.nodes,
         &mut puffin.widgets,
         Parent::R,
