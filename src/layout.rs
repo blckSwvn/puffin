@@ -316,12 +316,12 @@ impl Rect {
 }
 
 impl Nodes {
-    pub fn resize<A, R>(&mut self, ws: &Widgets<A, R>, w: u16, h: u16) {
+    pub fn resize<A, R>(&mut self, ws: &Widgets<A, R>, a: &A, w: u16, h: u16) {
         self.root.w = w;
         self.root.h = h;
-        self.recalc(ws, Parent::R);
+        self.recalc(ws, a, Parent::R);
     }
-    pub fn propegate_fit<A, R>(&mut self, ws: &Widgets<A, R>, i: Parent) -> Parent {
+    pub fn propegate_fit<A, R>(&mut self, ws: &Widgets<A, R>, a: &A, i: Parent) -> Parent {
         let (c, d, propegate_further) = match i {
             Parent::S(x) => {
                 let Split {
@@ -343,7 +343,7 @@ impl Nodes {
         };
         let (mut w, mut h) = (0, 0);
         for c in c.iter().filter(|x| !matches!(x, Nidx::P(_))) {
-            let b = c.bounds(self, ws);
+            let b = c.bounds(self, ws, a);
             let c = c.r(self);
             match d {
                 Direction::H => {
@@ -374,7 +374,7 @@ impl Nodes {
         }
         let (prev_w, prev_h) = (w, h);
         for c in c.iter().filter(|x| !matches!(x, Nidx::P(_))) {
-            let b = c.bounds(self, ws);
+            let b = c.bounds(self, ws, a);
             let r = c.r_mut(self);
             match d {
                 Direction::H => {
@@ -434,12 +434,12 @@ impl Nodes {
             Parent::R => unreachable!(),
         };
         if propegate_further {
-            self.propegate_fit(ws, p)
+            self.propegate_fit(ws, a, p)
         } else {
             i
         }
     }
-    fn distrobute<A, R>(&mut self, ws: &Widgets<A, R>, i: Parent) {
+    fn distrobute<A, R>(&mut self, ws: &Widgets<A, R>, a: &A, i: Parent) {
         let (children, direction, pr, pb) = match i {
             Parent::S(x) => {
                 let Split {
@@ -481,7 +481,7 @@ impl Nodes {
                 Direction::H => pr.w,
             },
             |left, child| {
-                let b = child.bounds(self, ws);
+                let b = child.bounds(self, ws, a);
                 let r = child.r_mut(self);
                 match direction {
                     Direction::V => {
@@ -504,7 +504,7 @@ impl Nodes {
         // Planes do not consume space in the parent's layout.
         // Their fit dimensions have already been calculated by propegate_fit.
         for child in children.iter().filter(|c| matches!(c, Nidx::P(_))) {
-            let b = child.bounds(self, ws);
+            let b = child.bounds(self, ws, a);
             let r = child.r_mut(self);
             let (min_w, max_w, min_h, max_h) = (
                 b.min_w(*r, pr, pb),
@@ -537,7 +537,7 @@ impl Nodes {
             let mut rem = left % len;
             let mut used = 0;
             resize.retain(|child| {
-                let b = child.bounds(self, ws);
+                let b = child.bounds(self, ws, a);
                 let r = child.r_mut(self);
                 let (size, max) = match direction {
                     Direction::H => (r.w, b.max_w(*r, pr, pb)),
@@ -566,8 +566,8 @@ impl Nodes {
         }
         for child in children.iter() {
             match child {
-                Nidx::S(x) => self.distrobute(ws, Parent::S(*x)),
-                Nidx::P(x) => self.distrobute(ws, Parent::P(*x)),
+                Nidx::S(x) => self.distrobute(ws, a, Parent::S(*x)),
+                Nidx::P(x) => self.distrobute(ws, a, Parent::P(*x)),
                 Nidx::L(_) => {}
             }
         }
@@ -666,9 +666,9 @@ impl Nodes {
         }
         *i.mut_children(self) = c;
     }
-    pub fn recalc<A, R>(&mut self, ws: &Widgets<A, R>, i: Parent) {
-        let i = self.propegate_fit(ws, i);
-        self.distrobute(ws, i);
+    pub fn recalc<A, R>(&mut self, ws: &Widgets<A, R>, a: &A, i: Parent) {
+        let i = self.propegate_fit(ws, a, i);
+        self.distrobute(ws, a, i);
         self.recalc_pos(i);
     }
 }
@@ -738,28 +738,36 @@ impl Nodes {
         f: Lidx,
         ws: &mut Widgets<A, R>,
         w: impl Widget<A, R> + 'static,
+        a: &A,
     ) {
-        let e = w.bounds() != ws[self[f].w].bounds();
+        let e = w.bounds(a) != ws[self[f].w].bounds(a);
         ws.replace(self[f].w, Box::new(w));
         if e {
             let p = self[f].parent;
-            self.recalc(ws, p);
+            self.recalc(ws, a, p);
         }
     }
-    pub fn add<A, R>(&mut self, ws: &mut Widgets<A, R>, w: Box<dyn Widget<A, R>>, p: Parent) {
-        Leaf::add(self, ws, p, w);
+    pub fn add<A, R>(
+        &mut self,
+        ws: &mut Widgets<A, R>,
+        a: &A,
+        w: Box<dyn Widget<A, R>>,
+        p: Parent,
+    ) {
+        Leaf::add(self, ws, a, p, w);
     }
     pub fn split<A, R>(
         &mut self,
         ws: &mut Widgets<A, R>,
+        a: &A,
         d: Direction,
         f: Lidx,
         w: Box<dyn Widget<A, R>>,
         b: Bounds,
     ) -> Sidx {
-        Leaf::split(self, ws, d, f, w, b).1
+        Leaf::split(self, ws, a, d, f, w, b).1
     }
-    pub fn close<A, R>(&mut self, ws: &mut Widgets<A, R>, f: &mut Lidx) -> Result<(), ()> {
+    pub fn close<A, R>(&mut self, ws: &mut Widgets<A, R>, a: &A, f: &mut Lidx) -> Result<(), ()> {
         let last = {
             let p = self[*f].parent;
             let (focus, c) = match p {
@@ -791,8 +799,8 @@ impl Nodes {
             ws.remove(self.l.remove(*f).w);
             prune(self, p)
         };
-        let last = self.propegate_fit(ws, last);
-        self.recalc(ws, last);
+        let last = self.propegate_fit(ws, a, last);
+        self.recalc(ws, a, last);
         return fix_focus(self, f, last);
         fn prune(ns: &mut Nodes, p: Parent) -> Parent {
             let Some(pp) = p.parent(ns) else { return p };

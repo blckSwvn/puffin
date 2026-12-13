@@ -279,11 +279,11 @@ pub mod nodes {
                 Self::P(x) => &mut n[x].r,
             }
         }
-        pub fn bounds<A, R>(self, n: &Nodes, ws: &Widgets<A, R>) -> Bounds {
+        pub fn bounds<A, R>(self, n: &Nodes, ws: &Widgets<A, R>, a: &A) -> Bounds {
             match self {
                 Self::S(x) => n[x].b,
                 Self::P(x) => n[x].b,
-                Self::L(x) => ws[n[x].w].bounds().into(),
+                Self::L(x) => ws[n[x].w].bounds(a).into(),
             }
         }
     }
@@ -312,6 +312,7 @@ pub mod nodes {
         pub fn add<A, R>(
             n: &mut Nodes,
             ws: &mut Widgets<A, R>,
+            a: &A,
             parent: Parent,
             w: Box<dyn W<A, R>>,
         ) -> Lidx {
@@ -322,12 +323,13 @@ pub mod nodes {
                 w,
             });
             parent.mut_children(n).push(lidx.into());
-            n.recalc(ws, n[lidx].parent);
+            n.recalc(ws, a, n[lidx].parent);
             lidx
         }
         pub fn split<A, R>(
             n: &mut Nodes,
             ws: &mut Widgets<A, R>,
+            a: &A,
             d: Direction,
             f: Lidx,
             w: Box<dyn W<A, R>>,
@@ -339,11 +341,11 @@ pub mod nodes {
                 Nidx::L(l) => l,
                 _ => unreachable!(),
             };
-            let (new_l, s) = S::add(n, ws, d, p, w, split_b);
+            let (new_l, s) = S::add(n, ws, a, d, p, w, split_b);
             n[l].parent = s.into();
             p.mut_children(n).swap_remove(i);
             n[s].children.insert(0, l.into());
-            n.recalc(ws, p);
+            n.recalc(ws, a, p);
             (new_l, s)
         }
     }
@@ -351,6 +353,7 @@ pub mod nodes {
         pub fn add<A, R>(
             ns: &mut Nodes,
             ws: &mut Widgets<A, R>,
+            a: &A,
             direction: Direction,
             p: Parent,
             w: Box<dyn W<A, R>>,
@@ -372,7 +375,7 @@ pub mod nodes {
                 w,
             });
             ns[s].children.push(lidx.into());
-            ns.recalc(ws, p);
+            ns.recalc(ws, a, p);
             (lidx, s)
         }
     }

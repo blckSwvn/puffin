@@ -41,19 +41,20 @@ pub fn redraw() {
         i.1.notify_one();
     }
 }
-pub fn recalc(lidx: Lidx) {
+pub fn recalc(idx: Lidx) {
     let i = INVALIDATOR.get().expect("UI not initialized");
     let mut a = i.0.lock().unwrap();
     if !a.pause {
         a.redraw = true;
-        a.recalc.push(lidx);
+        a.recalc.push(idx);
         i.1.notify_one();
     }
 }
 
 pub trait Widget<App, Res> {
-    fn draw(&mut self, app: &mut App, r: Rect, screen: &mut Screen, focused: bool);
-    fn bounds(&self) -> LBounds {
+    fn draw(&mut self, app: &App, r: Rect, screen: &mut Screen, focused: bool);
+    #[allow(unused_variables)]
+    fn bounds(&self, app: &App) -> LBounds {
         LBounds::default()
     }
     fn behaviour(&mut self, event: KeyEvent, app: &mut App) -> Res;
@@ -86,6 +87,7 @@ pub struct Ui<App, Res> {
     nodes: Nodes,
     screen: Screen,
     quit: Arc<AtomicBool>,
+    needs_finish: Vec<Parent>,
     guard: Option<Box<dyn Drop>>,
 }
 use std::io::Write;
@@ -110,22 +112,32 @@ impl<App, Res> Ui<App, Res> {
     pub fn focus<F: Focus>(&mut self, f: F) {
         self.focus = f.focus(self.focus, &mut self.nodes);
     }
-    pub fn close(&mut self) {
-        if let Err(_) = self.nodes.close(&mut self.widgets, &mut self.focus) {
+    pub fn close(&mut self, app: &App) {
+        if let Err(_) = self.nodes.close(&mut self.widgets, app, &mut self.focus) {
             self.quit()
         }
     }
-    pub fn change_widget(&mut self, w: impl Widget<App, Res> + 'static) {
-        self.nodes.change_widget(self.focus, &mut self.widgets, w);
+    pub fn change_widget(&mut self, w: impl Widget<App, Res> + 'static, app: &App) {
+        self.nodes
+            .change_widget(self.focus, &mut self.widgets, w, app);
     }
-    pub fn spawn<K, B>(&mut self, build: B)
+    pub fn spawn<K, B>(&mut self, app: &App, build: B)
     where
         K: Into<Parent> + Copy,
         B: FnOnce(Builder<'_, App, Res, Empty, Parent>) -> Builder<'_, App, Res, NonEmpty, K>,
     {
         let p = self.nodes[self.focus].parent;
-        build(Builder::new(&mut self.nodes, &mut self.widgets, p));
-        self.nodes.recalc(&self.widgets, p);
+        build(Builder::new(
+            &mut self.nodes,
+            &mut self.widgets,
+            &mut self.needs_finish,
+            p,
+        ));
+        self.needs_finish
+            .iter()
+            .for_each(|&i| self.nodes.recalc(&self.widgets, &app, i));
+        self.needs_finish.clear();
+        self.nodes.recalc(&self.widgets, app, p);
     }
     pub fn quit(&mut self) {
         self.quit.store(true, Ordering::Relaxed);
@@ -226,6 +238,11 @@ impl<App, Res> Ui<App, Res> {
         F: FnMut(KeyEvent, Res, &mut App, &mut Ui<App, Res>),
     {
         self.guard = Some(Box::new(guard()?));
+        self.needs_finish
+            .iter()
+            .for_each(|&i| self.nodes.recalc(&self.widgets, app, i));
+        self.nodes.recalc(&self.widgets, app, Parent::R);
+        self.needs_finish.clear();
         self.draw(app)?;
         let input_stop = self.quit.clone();
         let crossterm_thread = thread::spawn(move || -> io::Result<()> {
@@ -277,7 +294,7 @@ impl<App, Res> Ui<App, Res> {
                     match event {
                         Event::Resize(w, h) => {
                             self.screen = Screen::new(w, h);
-                            self.nodes.resize(&self.widgets, w, h);
+                            self.nodes.resize(&self.widgets, app, w, h);
                             crate::redraw();
                         }
                         Event::Key(x) => {
@@ -301,9 +318,9 @@ impl<App, Res> Ui<App, Res> {
                 let needs_draw = redraw || !recalc.is_empty();
 
                 if !paused {
-                    for leaf in recalc {
-                        let parent = self.nodes[leaf].parent;
-                        self.nodes.recalc(&self.widgets, parent);
+                    for l in recalc {
+                        let p = self.nodes[l].parent;
+                        self.nodes.recalc(&self.widgets, app, p);
                     }
 
                     if needs_draw {
@@ -346,14 +363,15 @@ pub fn new<App, Res>(
         widgets,
         screen: Screen::new(w, h),
         quit: Arc::new(AtomicBool::new(false)),
+        needs_finish: vec![],
         guard: None,
     };
     build(Builder::new(
         &mut puffin.nodes,
         &mut puffin.widgets,
+        &mut puffin.needs_finish,
         Parent::R,
     ));
-    puffin.nodes.recalc(&puffin.widgets, Parent::R);
     puffin
 }
 

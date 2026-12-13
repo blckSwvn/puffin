@@ -9,6 +9,7 @@ pub struct Builder<'a, A, R, S, K: Into<Parent> + Copy> {
     widgets: &'a mut Widgets<A, R>,
     k: K,
     z: u16,
+    needs_finish: &'a mut Vec<Parent>,
     marker: PhantomData<fn() -> S>,
 }
 
@@ -33,6 +34,7 @@ impl<'a, A, R, S, K: Into<Parent> + Copy> Builder<'a, A, R, S, K> {
             widgets: self.widgets,
             k: self.k,
             z: self.z,
+            needs_finish: self.needs_finish,
             marker: PhantomData,
         }
     }
@@ -47,6 +49,7 @@ impl<'a, A, R, S, K: Into<Parent> + Copy> Builder<'a, A, R, S, K> {
         let l = add(self.nodes, self.widgets, self.k, w);
         b(l);
         Builder {
+            needs_finish: self.needs_finish,
             nodes: self.nodes,
             widgets: self.widgets,
             k: self.k,
@@ -54,35 +57,37 @@ impl<'a, A, R, S, K: Into<Parent> + Copy> Builder<'a, A, R, S, K> {
             marker: PhantomData,
         }
     }
-    pub fn split_from_ref(
-        self,
-        w: impl Widget<A, R> + 'static,
-        l: Lidx,
-        d: Direction,
-    ) -> Builder<'a, A, R, NonEmpty, Sidx> {
-        let k = self
-            .nodes
-            .split(self.widgets, d, l, Box::new(w), layout::Bounds::default());
-        Builder {
-            nodes: self.nodes,
-            widgets: self.widgets,
-            k,
-            z: self.z,
-            marker: PhantomData,
-        }
-    }
+    // pub fn split_from_ref(
+    //     self,
+    //     w: impl Widget<A, R> + 'static,
+    //     l: Lidx,
+    //     d: Direction,
+    // ) -> Builder<'a, A, R, NonEmpty, Sidx> {
+    //     let k = self
+    //         .nodes
+    //         .split(self.widgets, d, l, Box::new(w), layout::Bounds::default());
+    //     Builder {
+    //         nodes: self.nodes,
+    //         widgets: self.widgets,
+    //         k,
+    //         z: self.z,
+    //         marker: PhantomData,
+    //     }
+    // }
     fn direction<B>(self, d: Direction, build: B) -> Builder<'a, A, R, NonEmpty, Parent>
     where
         B: FnOnce(Builder<'a, A, R, Empty, Parent>) -> Builder<'a, A, R, NonEmpty, Parent>,
     {
         let k = add_empty(self.nodes, d, self.k, LayoutBounds::default()).into();
         build(Builder {
+            needs_finish: self.needs_finish,
             nodes: self.nodes,
             widgets: self.widgets,
             k,
             z: self.z,
             marker: PhantomData,
         })
+        .finish()
     }
     pub fn vertical<B>(self, build: B) -> Builder<'a, A, R, NonEmpty, Parent>
     where
@@ -112,6 +117,7 @@ impl<'a, A, R, S, K: Into<Parent> + Copy> Builder<'a, A, R, S, K> {
             self.z + 1,
         );
         build(Builder {
+            needs_finish: self.needs_finish,
             nodes: self.nodes,
             widgets: self.widgets,
             k,
@@ -135,6 +141,7 @@ impl<'a, A, R> Builder<'a, A, R, Empty, Parent> {
     pub fn new(
         nodes: &'a mut Nodes,
         widgets: &'a mut Widgets<A, R>,
+        needs_finish: &'a mut Vec<Parent>,
         mut p: Parent,
     ) -> Builder<'a, A, R, Empty, Parent> {
         let z = loop {
@@ -145,6 +152,7 @@ impl<'a, A, R> Builder<'a, A, R, Empty, Parent> {
             }
         };
         Builder {
+            needs_finish,
             nodes,
             widgets,
             k: p,
@@ -155,7 +163,7 @@ impl<'a, A, R> Builder<'a, A, R, Empty, Parent> {
 }
 impl<'a, A, R, K: Into<Parent> + Copy> Builder<'a, A, R, NonEmpty, K> {
     fn finish(self) -> Self {
-        self.nodes.propegate_fit(self.widgets, self.k.into());
+        self.needs_finish.push(self.k.into());
         self
     }
 }
@@ -176,6 +184,7 @@ impl<'a, A, R> Builder<'a, A, R, Empty, Pidx> {
             .expect("invalid z offset");
         self.nodes[self.k].z = z;
         Self {
+            needs_finish: self.needs_finish,
             nodes: self.nodes,
             widgets: self.widgets,
             k: self.k,
