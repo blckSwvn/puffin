@@ -298,13 +298,13 @@ impl Rect {
         self.y
     }
     pub fn bottom(self) -> u16 {
-        self.y + self.h
+        self.y.saturating_add(self.h)
     }
     pub fn left(self) -> u16 {
         self.x
     }
     pub fn right(self) -> u16 {
-        self.x + self.w
+        self.x.saturating_add(self.w)
     }
     pub fn fill(self, c: &str, fg: Color, bg: Color, a: Attributes, screen: &mut Screen) {
         for x in self.x..self.right() {

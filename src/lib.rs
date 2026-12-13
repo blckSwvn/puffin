@@ -256,12 +256,21 @@ impl<App, Res> Ui<App, Res> {
                 if input_stop.load(Ordering::Relaxed) {
                     break;
                 }
-                if crossterm::event::poll(Duration::from_millis(200))? {
+                if crossterm::event::poll(Duration::from_millis(200)).map_err(|e| {
+                    let _p = INVALIDATOR.get().unwrap().0.lock().unwrap();
+                    input_stop.store(true, Ordering::Relaxed);
+                    INVALIDATOR.get().unwrap().1.notify_all();
+                    e
+                })? {
                     let mut pending = INVALIDATOR.get().unwrap().0.lock().unwrap();
                     if pending.pause {
                         continue;
                     }
-                    let event = crossterm::event::read()?;
+                    let event = crossterm::event::read().map_err(|e| {
+                        input_stop.store(true, Ordering::Relaxed);
+                        INVALIDATOR.get().unwrap().1.notify_all();
+                        e
+                    })?;
                     pending.events.push_back(event);
                     INVALIDATOR.get().unwrap().1.notify_one();
                 }
@@ -382,6 +391,11 @@ pub fn sketch<App, Res>(
     app: &mut App,
     curr: &mut Screen,
 ) {
+    let mut planes = Vec::new();
+    for &child in &n.root.children {
+        draw_content(n, widgets, child, focus, app, curr, &mut planes);
+    }
+    draw_layer(n, widgets, &mut planes, focus, app, curr, 0);
     fn draw_content<App, Res>(
         n: &Nodes,
         w: &mut Widgets<App, Res>,
@@ -407,29 +421,28 @@ pub fn sketch<App, Res>(
             }
         }
     }
-
     fn draw_layer<App, Res>(
-        n: &Nodes,
-        w: &mut Widgets<App, Res>,
-        mut planes: Vec<Pidx>,
+        ns: &Nodes,
+        ws: &mut Widgets<App, Res>,
+        mut planes: &mut Vec<Pidx>,
         focus: Lidx,
         app: &mut App,
         screen: &mut Screen,
+        start: usize,
     ) {
-        planes.sort_unstable_by_key(|&i| n[i].z);
-
-        for i in planes {
-            let p = &n[i];
-            let mut nested = Vec::new();
-            for &child in &p.children {
-                draw_content(n, w, child, focus, app, screen, &mut nested);
-            }
-            draw_layer(n, w, nested, focus, app, screen);
+        let end = planes.len();
+        if start == end {
+            return;
         }
+        planes[start..].sort_unstable_by_key(|&i| ns[i].z);
+        for i in start..end {
+            if let Some(p) = planes.get(i).map(|&i| &ns[i]) {
+                for &n in p.children.iter() {
+                    draw_content(ns, ws, n, focus, app, screen, planes);
+                }
+            }
+            draw_layer(ns, ws, &mut planes, focus, app, screen, end);
+        }
+        planes.truncate(end);
     }
-    let mut planes = Vec::new();
-    for &child in &n.root.children {
-        draw_content(n, widgets, child, focus, app, curr, &mut planes);
-    }
-    draw_layer(n, widgets, planes, focus, app, curr);
 }

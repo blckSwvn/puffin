@@ -94,7 +94,7 @@ impl<'a, A, R, S, K: Into<Parent> + Copy> Builder<'a, A, R, S, K> {
         B: FnOnce(Builder<'a, A, R, Empty, Parent>) -> Builder<'a, A, R, NonEmpty, Parent>,
     {
         let (k, z) = (self.k.into(), self.z);
-        let new = self.direction(Direction::V, build).finish();
+        let new = self.direction(Direction::V, build);
         Builder { k, z, ..new }
     }
     pub fn horizontal<B>(self, build: B) -> Builder<'a, A, R, NonEmpty, Parent>
@@ -102,7 +102,7 @@ impl<'a, A, R, S, K: Into<Parent> + Copy> Builder<'a, A, R, S, K> {
         B: FnOnce(Builder<'a, A, R, Empty, Parent>) -> Builder<'a, A, R, NonEmpty, Parent>,
     {
         let (k, z) = (self.k.into(), self.z);
-        let new = self.direction(Direction::H, build).finish();
+        let new = self.direction(Direction::H, build);
         Builder { k, z, ..new }
     }
     pub fn plane<B>(self, build: B) -> Builder<'a, A, R, NonEmpty, Pidx>

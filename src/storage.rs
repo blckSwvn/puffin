@@ -1,5 +1,4 @@
 mod fvec {
-    //freelist vec
     use std::marker::PhantomData;
     pub struct Idx<T> {
         i: u16,
@@ -28,7 +27,6 @@ mod fvec {
             *self
         }
     }
-
     struct Slot<T> {
         val: MaybeUninit<T>,
         generation: u32,
@@ -94,29 +92,28 @@ mod fvec {
     }
     impl<T> Drop for Fvec<T> {
         fn drop(&mut self) {
+            self.free.sort_unstable();
+            let mut f = 0;
             for (i, slot) in self.used.iter_mut().enumerate() {
-                if !self.free.contains(&(i as u16)) {
-                    unsafe {
-                        slot.val.assume_init_drop();
-                    }
+                if f < self.free.len() && self.free[f] == i as u16 {
+                    f += 1;
+                } else {
+                    unsafe { slot.val.assume_init_drop() };
                 }
             }
         }
     }
 }
-
 pub mod widgets {
     use crate::Widget;
     #[derive(PartialEq, Clone, Copy)]
     pub struct Widx {
         i: u16,
-        #[cfg(debug_assertions)]
-        generation: u16,
+        generation: u32,
     }
     struct Slot<A, R> {
         widget: Option<Box<dyn Widget<A, R>>>,
-        #[cfg(debug_assertions)]
-        generation: u16,
+        generation: u32,
     }
     pub struct Widgets<A, R> {
         w: Vec<Slot<A, R>>,
@@ -135,29 +132,21 @@ pub mod widgets {
                 slot.widget = Some(w);
                 Widx {
                     i,
-                    #[cfg(debug_assertions)]
                     generation: slot.generation,
                 }
             } else {
                 let i = self.w.len() as u16;
                 self.w.push(Slot {
                     widget: Some(w),
-                    #[cfg(debug_assertions)]
                     generation: 0,
                 });
-                Widx {
-                    i,
-                    #[cfg(debug_assertions)]
-                    generation: 0,
-                }
+                Widx { i, generation: 0 }
             }
         }
         pub fn remove(&mut self, w: Widx) -> Box<dyn Widget<A, R>> {
             let slot = &mut self.w[w.i as usize];
-            #[cfg(debug_assertions)]
             assert_eq!(slot.generation, w.generation, "Stale widget index!");
             let widget = slot.widget.take().expect("remove on freed widget");
-            #[cfg(debug_assertions)]
             {
                 slot.generation = slot.generation.wrapping_add(1);
             }
@@ -166,7 +155,6 @@ pub mod widgets {
         }
         pub fn replace(&mut self, i: Widx, widget: Box<dyn Widget<A, R>>) -> Box<dyn Widget<A, R>> {
             let slot = &mut self.w[i.i as usize];
-            #[cfg(debug_assertions)]
             assert_eq!(slot.generation, i.generation, "Stale Widx index");
             std::mem::replace(slot.widget.as_mut().unwrap(), widget)
         }
@@ -175,7 +163,6 @@ pub mod widgets {
         type Output = Box<dyn Widget<A, R>>;
         fn index(&self, i: Widx) -> &Self::Output {
             let slot = &self.w[i.i as usize];
-            #[cfg(debug_assertions)]
             assert_eq!(slot.generation, i.generation, "Stale Widx index");
             slot.widget.as_ref().unwrap()
         }
@@ -183,13 +170,11 @@ pub mod widgets {
     impl<A, R> std::ops::IndexMut<Widx> for Widgets<A, R> {
         fn index_mut(&mut self, i: Widx) -> &mut Self::Output {
             let slot = &mut self.w[i.i as usize];
-            #[cfg(debug_assertions)]
             assert_eq!(slot.generation, i.generation, "Stale Widx index");
             slot.widget.as_mut().unwrap()
         }
     }
 }
-
 pub mod nodes {
     use super::fvec::*;
     use super::widgets::*;
