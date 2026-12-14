@@ -57,7 +57,7 @@ pub trait Widget<App, Res> {
     fn bounds(&self, app: &App) -> LBounds {
         LBounds::default()
     }
-    fn behaviour(&mut self, event: KeyEvent, app: &mut App) -> Res;
+    fn behaviour(&mut self, event: KeyEvent, app: &mut App, r: Rect) -> Res;
 }
 
 pub struct Pending {
@@ -307,7 +307,8 @@ impl<App, Res> Ui<App, Res> {
                             crate::redraw();
                         }
                         Event::Key(x) => {
-                            let result = self.widgets[self.nodes[self.focus].w].behaviour(x, app);
+                            let l = &self.nodes[self.focus];
+                            let result = self.widgets[l.w].behaviour(x, app, l.r);
 
                             handler(x, result, app, self);
                             crate::redraw();
